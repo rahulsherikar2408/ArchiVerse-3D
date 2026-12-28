@@ -1,0 +1,874 @@
+{
+  "schemaVersion": "1.0.0",
+  "metadata": {
+    "projectName": "Sample Residential Villa",
+    "sourceFileName": "sample_house_floorplan.png",
+    "sourceFormat": "png",
+    "sourceWidthPx": 1840,
+    "sourceHeightPx": 1540,
+    "pageIndex": 0,
+    "analysisMode": "cv_only",
+    "geminiUsed": false,
+    "geminiModel": null,
+    "overallConfidence": 0.87,
+    "generatedAt": "2026-12-28T12:27:56.548989+00:00",
+    "processingTimeMs": 2510.4
+  },
+  "units": "meters",
+  "coordinateSystem": {
+    "handedness": "right",
+    "x": "horizontal",
+    "y": "vertical_elevation",
+    "z": "depth",
+    "unit": "meters"
+  },
+  "scale": {
+    "pixelsPerMeter": 110.0,
+    "source": "reference_ratio",
+    "label": "User reference width: 12.00 m",
+    "confidence": 0.88,
+    "verified": true,
+    "notes": "Scale calibrated using user-supplied overall building width."
+  },
+  "bounds": {
+    "width": 12.0,
+    "length": 10.0,
+    "height": 4.25,
+    "originX": 0.0,
+    "originZ": 0.0
+  },
+  "floors": [
+    {
+      "id": "floor_0",
+      "level": 0,
+      "name": "Ground Floor",
+      "elevation": 0.0,
+      "slabThickness": 0.18,
+      "wallHeight": 2.8,
+      "hasCeiling": true,
+      "polygon": [
+        {
+          "x": -6.0,
+          "z": -5.0
+        },
+        {
+          "x": 6.0,
+          "z": -5.0
+        },
+        {
+          "x": 6.0,
+          "z": 5.0
+        },
+        {
+          "x": -6.0,
+          "z": 5.0
+        }
+      ]
+    }
+  ],
+  "rooms": [
+    {
+      "id": "room_1",
+      "floorId": "floor_0",
+      "name": "Zone 1",
+      "type": "other",
+      "polygon": [
+        {
+          "x": -5.8636,
+          "z": -4.8636
+        },
+        {
+          "x": -5.8636,
+          "z": -0.4818
+        },
+        {
+          "x": -1.0818,
+          "z": -0.4818
+        },
+        {
+          "x": -1.0818,
+          "z": -4.8636
+        }
+      ],
+      "centroid": {
+        "x": -3.4727,
+        "z": -2.6727
+      },
+      "area": 20.95,
+      "width": 4.78,
+      "length": 4.38,
+      "labelPrinted": null,
+      "dimensionSource": "reference_ratio",
+      "floorMaterial": "wood",
+      "wallColor": "#ebe6dd",
+      "confidence": 0.88
+    },
+    {
+      "id": "room_2",
+      "floorId": "floor_0",
+      "name": "Zone 2",
+      "type": "other",
+      "polygon": [
+        {
+          "x": -0.9182,
+          "z": -4.8636
+        },
+        {
+          "x": -0.9182,
+          "z": -0.4818
+        },
+        {
+          "x": 1.5182,
+          "z": -0.4818
+        },
+        {
+          "x": 1.5182,
+          "z": -4.8636
+        }
+      ],
+      "centroid": {
+        "x": 0.3,
+        "z": -2.6727
+      },
+      "area": 10.68,
+      "width": 2.44,
+      "length": 4.38,
+      "labelPrinted": null,
+      "dimensionSource": "reference_ratio",
+      "floorMaterial": "wood",
+      "wallColor": "#ebe6dd",
+      "confidence": 0.88
+    },
+    {
+      "id": "room_3",
+      "floorId": "floor_0",
+      "name": "Zone 3",
+      "type": "other",
+      "polygon": [
+        {
+          "x": 1.6818,
+          "z": -4.8636
+        },
+        {
+          "x": 1.6818,
+          "z": -0.4818
+        },
+        {
+          "x": 5.8636,
+          "z": -0.4818
+        },
+        {
+          "x": 5.8636,
+          "z": -4.8636
+        }
+      ],
+      "centroid": {
+        "x": 3.7727,
+        "z": -2.6727
+      },
+      "area": 18.32,
+      "width": 4.18,
+      "length": 4.38,
+      "labelPrinted": null,
+      "dimensionSource": "reference_ratio",
+      "floorMaterial": "wood",
+      "wallColor": "#ebe6dd",
+      "confidence": 0.88
+    },
+    {
+      "id": "room_4",
+      "floorId": "floor_0",
+      "name": "Zone 4",
+      "type": "other",
+      "polygon": [
+        {
+          "x": -5.8636,
+          "z": -0.3182
+        },
+        {
+          "x": -5.8636,
+          "z": 4.8636
+        },
+        {
+          "x": 0.7182,
+          "z": 4.8636
+        },
+        {
+          "x": 0.7182,
+          "z": -0.3182
+        }
+      ],
+      "centroid": {
+        "x": -2.5727,
+        "z": 2.2727
+      },
+      "area": 34.11,
+      "width": 6.58,
+      "length": 5.18,
+      "labelPrinted": null,
+      "dimensionSource": "reference_ratio",
+      "floorMaterial": "wood",
+      "wallColor": "#ebe6dd",
+      "confidence": 0.88
+    },
+    {
+      "id": "room_5",
+      "floorId": "floor_0",
+      "name": "Zone 5",
+      "type": "other",
+      "polygon": [
+        {
+          "x": 0.8818,
+          "z": -0.3182
+        },
+        {
+          "x": 0.8818,
+          "z": 4.8636
+        },
+        {
+          "x": 5.8636,
+          "z": 4.8636
+        },
+        {
+          "x": 5.8636,
+          "z": -0.3182
+        }
+      ],
+      "centroid": {
+        "x": 3.3727,
+        "z": 2.2727
+      },
+      "area": 25.81,
+      "width": 4.98,
+      "length": 5.18,
+      "labelPrinted": null,
+      "dimensionSource": "reference_ratio",
+      "floorMaterial": "wood",
+      "wallColor": "#ebe6dd",
+      "confidence": 0.88
+    }
+  ],
+  "walls": [
+    {
+      "id": "wall_h1",
+      "floorId": "floor_0",
+      "start": {
+        "x": -6.0,
+        "z": -5.0
+      },
+      "end": {
+        "x": 6.0,
+        "z": -5.0
+      },
+      "thickness": 0.245,
+      "height": 2.8,
+      "elevation": 0.0,
+      "isExterior": true,
+      "material": "painted_plaster",
+      "confidence": 0.84,
+      "openingIds": [
+        "op_6",
+        "op_7",
+        "op_8"
+      ]
+    },
+    {
+      "id": "wall_h2",
+      "floorId": "floor_0",
+      "start": {
+        "x": -6.0,
+        "z": -0.4
+      },
+      "end": {
+        "x": 6.0,
+        "z": -0.4
+      },
+      "thickness": 0.136,
+      "height": 2.8,
+      "elevation": 0.0,
+      "isExterior": false,
+      "material": "painted_plaster",
+      "confidence": 0.84,
+      "openingIds": [
+        "op_1",
+        "op_2",
+        "op_3"
+      ]
+    },
+    {
+      "id": "wall_h3",
+      "floorId": "floor_0",
+      "start": {
+        "x": -6.0,
+        "z": 5.0
+      },
+      "end": {
+        "x": 6.0,
+        "z": 5.0
+      },
+      "thickness": 0.245,
+      "height": 2.8,
+      "elevation": 0.0,
+      "isExterior": true,
+      "material": "painted_plaster",
+      "confidence": 0.84,
+      "openingIds": [
+        "op_4",
+        "op_9",
+        "op_10"
+      ]
+    },
+    {
+      "id": "wall_v1",
+      "floorId": "floor_0",
+      "start": {
+        "x": -6.0,
+        "z": -5.0
+      },
+      "end": {
+        "x": -6.0,
+        "z": 5.0
+      },
+      "thickness": 0.245,
+      "height": 2.8,
+      "elevation": 0.0,
+      "isExterior": true,
+      "material": "painted_plaster",
+      "confidence": 0.84,
+      "openingIds": [
+        "op_11"
+      ]
+    },
+    {
+      "id": "wall_v2",
+      "floorId": "floor_0",
+      "start": {
+        "x": -1.0,
+        "z": -5.0
+      },
+      "end": {
+        "x": -1.0,
+        "z": -0.4
+      },
+      "thickness": 0.136,
+      "height": 2.8,
+      "elevation": 0.0,
+      "isExterior": false,
+      "material": "painted_plaster",
+      "confidence": 0.84,
+      "openingIds": []
+    },
+    {
+      "id": "wall_v3",
+      "floorId": "floor_0",
+      "start": {
+        "x": 0.8,
+        "z": -0.4
+      },
+      "end": {
+        "x": 0.8,
+        "z": 5.0
+      },
+      "thickness": 0.136,
+      "height": 2.8,
+      "elevation": 0.0,
+      "isExterior": false,
+      "material": "painted_plaster",
+      "confidence": 0.84,
+      "openingIds": [
+        "op_5"
+      ]
+    },
+    {
+      "id": "wall_v4",
+      "floorId": "floor_0",
+      "start": {
+        "x": 1.6,
+        "z": -5.0
+      },
+      "end": {
+        "x": 1.6,
+        "z": -0.4
+      },
+      "thickness": 0.136,
+      "height": 2.8,
+      "elevation": 0.0,
+      "isExterior": false,
+      "material": "painted_plaster",
+      "confidence": 0.84,
+      "openingIds": []
+    },
+    {
+      "id": "wall_v5",
+      "floorId": "floor_0",
+      "start": {
+        "x": 6.0,
+        "z": -5.0
+      },
+      "end": {
+        "x": 6.0,
+        "z": 5.0
+      },
+      "thickness": 0.245,
+      "height": 2.8,
+      "elevation": 0.0,
+      "isExterior": true,
+      "material": "painted_plaster",
+      "confidence": 0.84,
+      "openingIds": [
+        "op_12",
+        "op_13"
+      ]
+    }
+  ],
+  "doors": [
+    {
+      "id": "door_1",
+      "floorId": "floor_0",
+      "wallId": "wall_h2",
+      "position": {
+        "x": -2.2864,
+        "z": -0.4
+      },
+      "offsetAlongWall": 3.2273,
+      "width": 0.973,
+      "height": 2.1,
+      "elevation": 0.0,
+      "swingDirection": "right_out",
+      "hingeSide": "end",
+      "isMainEntrance": false,
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.62
+    },
+    {
+      "id": "door_2",
+      "floorId": "floor_0",
+      "wallId": "wall_h2",
+      "position": {
+        "x": 0.0636,
+        "z": -0.4
+      },
+      "offsetAlongWall": 5.6273,
+      "width": 0.873,
+      "height": 2.1,
+      "elevation": 0.0,
+      "swingDirection": "right_out",
+      "hingeSide": "end",
+      "isMainEntrance": false,
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.62
+    },
+    {
+      "id": "door_3",
+      "floorId": "floor_0",
+      "wallId": "wall_h2",
+      "position": {
+        "x": 2.7136,
+        "z": -0.4
+      },
+      "offsetAlongWall": 8.2273,
+      "width": 0.973,
+      "height": 2.1,
+      "elevation": 0.0,
+      "swingDirection": "right_out",
+      "hingeSide": "end",
+      "isMainEntrance": false,
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.62
+    },
+    {
+      "id": "door_4",
+      "floorId": "floor_0",
+      "wallId": "wall_h3",
+      "position": {
+        "x": -2.7364,
+        "z": 5.0
+      },
+      "offsetAlongWall": 2.7273,
+      "width": 1.073,
+      "height": 2.1,
+      "elevation": 0.0,
+      "swingDirection": "left_in",
+      "hingeSide": "start",
+      "isMainEntrance": true,
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.62
+    },
+    {
+      "id": "door_5",
+      "floorId": "floor_0",
+      "wallId": "wall_v3",
+      "position": {
+        "x": 0.8,
+        "z": 2.0682
+      },
+      "offsetAlongWall": 1.9364,
+      "width": 1.064,
+      "height": 2.1,
+      "elevation": 0.0,
+      "swingDirection": "right_in",
+      "hingeSide": "end",
+      "isMainEntrance": false,
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.62
+    }
+  ],
+  "windows": [
+    {
+      "id": "win_1",
+      "floorId": "floor_0",
+      "wallId": "wall_h1",
+      "position": {
+        "x": -3.5864,
+        "z": -5.0
+      },
+      "offsetAlongWall": 1.4091,
+      "width": 2.009,
+      "height": 1.2,
+      "sillHeight": 0.9,
+      "elevation": 0.0,
+      "windowType": "sliding",
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.82
+    },
+    {
+      "id": "win_2",
+      "floorId": "floor_0",
+      "wallId": "wall_h1",
+      "position": {
+        "x": 0.3136,
+        "z": -5.0
+      },
+      "offsetAlongWall": 5.8091,
+      "width": 1.009,
+      "height": 1.2,
+      "sillHeight": 0.9,
+      "elevation": 0.0,
+      "windowType": "casement",
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.82
+    },
+    {
+      "id": "win_3",
+      "floorId": "floor_0",
+      "wallId": "wall_h1",
+      "position": {
+        "x": 3.9636,
+        "z": -5.0
+      },
+      "offsetAlongWall": 9.0091,
+      "width": 1.909,
+      "height": 1.2,
+      "sillHeight": 0.9,
+      "elevation": 0.0,
+      "windowType": "sliding",
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.82
+    },
+    {
+      "id": "win_4",
+      "floorId": "floor_0",
+      "wallId": "wall_h3",
+      "position": {
+        "x": -0.6864,
+        "z": 5.0
+      },
+      "offsetAlongWall": 4.6091,
+      "width": 1.409,
+      "height": 1.2,
+      "sillHeight": 0.9,
+      "elevation": 0.0,
+      "windowType": "casement",
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.82
+    },
+    {
+      "id": "win_5",
+      "floorId": "floor_0",
+      "wallId": "wall_h3",
+      "position": {
+        "x": 3.6136,
+        "z": 5.0
+      },
+      "offsetAlongWall": 8.6091,
+      "width": 2.009,
+      "height": 1.2,
+      "sillHeight": 0.9,
+      "elevation": 0.0,
+      "windowType": "sliding",
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.82
+    },
+    {
+      "id": "win_6",
+      "floorId": "floor_0",
+      "wallId": "wall_v1",
+      "position": {
+        "x": -6.0,
+        "z": 2.4136
+      },
+      "offsetAlongWall": 6.4091,
+      "width": 2.009,
+      "height": 1.2,
+      "sillHeight": 0.9,
+      "elevation": 0.0,
+      "windowType": "sliding",
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.82
+    },
+    {
+      "id": "win_7",
+      "floorId": "floor_0",
+      "wallId": "wall_v5",
+      "position": {
+        "x": 6.0,
+        "z": -2.5864
+      },
+      "offsetAlongWall": 1.5091,
+      "width": 1.809,
+      "height": 1.2,
+      "sillHeight": 0.9,
+      "elevation": 0.0,
+      "windowType": "sliding",
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.82
+    },
+    {
+      "id": "win_8",
+      "floorId": "floor_0",
+      "wallId": "wall_v5",
+      "position": {
+        "x": 6.0,
+        "z": 2.4136
+      },
+      "offsetAlongWall": 6.4091,
+      "width": 2.009,
+      "height": 1.2,
+      "sillHeight": 0.9,
+      "elevation": 0.0,
+      "windowType": "sliding",
+      "dimensionSource": "reference_ratio",
+      "confidence": 0.82
+    }
+  ],
+  "staircases": [],
+  "openings": [
+    {
+      "id": "op_1",
+      "floorId": "floor_0",
+      "wallId": "wall_h2",
+      "kind": "door",
+      "referenceId": "door_1",
+      "offsetAlongWall": 3.2273,
+      "width": 0.973,
+      "height": 2.1,
+      "bottomOffset": 0.0
+    },
+    {
+      "id": "op_2",
+      "floorId": "floor_0",
+      "wallId": "wall_h2",
+      "kind": "door",
+      "referenceId": "door_2",
+      "offsetAlongWall": 5.6273,
+      "width": 0.873,
+      "height": 2.1,
+      "bottomOffset": 0.0
+    },
+    {
+      "id": "op_3",
+      "floorId": "floor_0",
+      "wallId": "wall_h2",
+      "kind": "door",
+      "referenceId": "door_3",
+      "offsetAlongWall": 8.2273,
+      "width": 0.973,
+      "height": 2.1,
+      "bottomOffset": 0.0
+    },
+    {
+      "id": "op_4",
+      "floorId": "floor_0",
+      "wallId": "wall_h3",
+      "kind": "door",
+      "referenceId": "door_4",
+      "offsetAlongWall": 2.7273,
+      "width": 1.073,
+      "height": 2.1,
+      "bottomOffset": 0.0
+    },
+    {
+      "id": "op_5",
+      "floorId": "floor_0",
+      "wallId": "wall_v3",
+      "kind": "door",
+      "referenceId": "door_5",
+      "offsetAlongWall": 1.9364,
+      "width": 1.064,
+      "height": 2.1,
+      "bottomOffset": 0.0
+    },
+    {
+      "id": "op_6",
+      "floorId": "floor_0",
+      "wallId": "wall_h1",
+      "kind": "window",
+      "referenceId": "win_1",
+      "offsetAlongWall": 1.4091,
+      "width": 2.009,
+      "height": 1.2,
+      "bottomOffset": 0.9
+    },
+    {
+      "id": "op_7",
+      "floorId": "floor_0",
+      "wallId": "wall_h1",
+      "kind": "window",
+      "referenceId": "win_2",
+      "offsetAlongWall": 5.8091,
+      "width": 1.009,
+      "height": 1.2,
+      "bottomOffset": 0.9
+    },
+    {
+      "id": "op_8",
+      "floorId": "floor_0",
+      "wallId": "wall_h1",
+      "kind": "window",
+      "referenceId": "win_3",
+      "offsetAlongWall": 9.0091,
+      "width": 1.909,
+      "height": 1.2,
+      "bottomOffset": 0.9
+    },
+    {
+      "id": "op_9",
+      "floorId": "floor_0",
+      "wallId": "wall_h3",
+      "kind": "window",
+      "referenceId": "win_4",
+      "offsetAlongWall": 4.6091,
+      "width": 1.409,
+      "height": 1.2,
+      "bottomOffset": 0.9
+    },
+    {
+      "id": "op_10",
+      "floorId": "floor_0",
+      "wallId": "wall_h3",
+      "kind": "window",
+      "referenceId": "win_5",
+      "offsetAlongWall": 8.6091,
+      "width": 2.009,
+      "height": 1.2,
+      "bottomOffset": 0.9
+    },
+    {
+      "id": "op_11",
+      "floorId": "floor_0",
+      "wallId": "wall_v1",
+      "kind": "window",
+      "referenceId": "win_6",
+      "offsetAlongWall": 6.4091,
+      "width": 2.009,
+      "height": 1.2,
+      "bottomOffset": 0.9
+    },
+    {
+      "id": "op_12",
+      "floorId": "floor_0",
+      "wallId": "wall_v5",
+      "kind": "window",
+      "referenceId": "win_7",
+      "offsetAlongWall": 1.5091,
+      "width": 1.809,
+      "height": 1.2,
+      "bottomOffset": 0.9
+    },
+    {
+      "id": "op_13",
+      "floorId": "floor_0",
+      "wallId": "wall_v5",
+      "kind": "window",
+      "referenceId": "win_8",
+      "offsetAlongWall": 6.4091,
+      "width": 2.009,
+      "height": 1.2,
+      "bottomOffset": 0.9
+    }
+  ],
+  "roof": {
+    "type": "gable",
+    "height": 1.45,
+    "overhang": 0.45,
+    "material": "shingle",
+    "estimated": true
+  },
+  "measuredDimensions": {
+    "overallWidthMeters": 12.0,
+    "overallWidthSource": "user_reference_width"
+  },
+  "estimatedDimensions": {
+    "wallHeightMeters": 2.8,
+    "overallWidthMeters": 12.0,
+    "overallLengthMeters": 10.0,
+    "exteriorWallThicknessMeters": 0.245,
+    "interiorWallThicknessMeters": 0.136,
+    "rooms": [
+      {
+        "id": "room_1",
+        "name": "Zone 1",
+        "width": 4.78,
+        "length": 4.38,
+        "area": 20.95,
+        "printed": null
+      },
+      {
+        "id": "room_2",
+        "name": "Zone 2",
+        "width": 2.44,
+        "length": 4.38,
+        "area": 10.68,
+        "printed": null
+      },
+      {
+        "id": "room_3",
+        "name": "Zone 3",
+        "width": 4.18,
+        "length": 4.38,
+        "area": 18.32,
+        "printed": null
+      },
+      {
+        "id": "room_4",
+        "name": "Zone 4",
+        "width": 6.58,
+        "length": 5.18,
+        "area": 34.11,
+        "printed": null
+      },
+      {
+        "id": "room_5",
+        "name": "Zone 5",
+        "width": 4.98,
+        "length": 5.18,
+        "area": 25.81,
+        "printed": null
+      }
+    ],
+    "roof": {
+      "type": "gable",
+      "height": 1.45,
+      "note": "Inferred; 2D floor plans rarely specify roof pitch."
+    }
+  },
+  "warnings": [
+    {
+      "code": "GEMINI_UNAVAILABLE",
+      "severity": "info",
+      "message": "Gemini semantic analysis skipped by request (OpenCV-only mode).",
+      "elementId": null,
+      "suggestion": null
+    }
+  ]
+}

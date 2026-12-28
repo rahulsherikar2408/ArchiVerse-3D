@@ -1,0 +1,17 @@
+{
+  "name": "archiverse-3d",
+  "private": true,
+  "version": "1.0.0",
+  "description": "ArchiVerse 3D — AI-Powered Blueprint-to-3D House Reconstruction and Virtual Walkthrough Platform",
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:ai": "cd ai-engine && .venv\\Scripts\\python -m uvicorn app.main:app --reload --port 8000",
+    "build:frontend": "npm --prefix frontend run build",
+    "test:backend": "npm --prefix backend test",
+    "test:frontend": "npm --prefix frontend test",
+    "test:ai": "cd ai-engine && .venv\\Scripts\\python -m pytest -v",
+    "docker:up": "docker compose up --build",
+    "docker:down": "docker compose down"
+  }
+}

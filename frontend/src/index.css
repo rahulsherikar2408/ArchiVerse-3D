@@ -1,0 +1,95 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-obsidian-950: #06090e;
+  --color-obsidian-900: #0b1018;
+  --color-obsidian-850: #101722;
+  --color-obsidian-800: #161f2e;
+  --color-obsidian-700: #222e42;
+  --color-obsidian-600: #33435d;
+
+  --color-blueprint-500: #3b82f6;
+  --color-blueprint-400: #60a5fa;
+  --color-brass-500: #d99b38;
+  --color-brass-400: #eab354;
+  --color-brass-300: #f5cd7f;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: #06090e;
+    color: #e8eef6;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.blueprint-grid {
+  background-image:
+    linear-gradient(rgba(96, 165, 250, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(96, 165, 250, 0.055) 1px, transparent 1px),
+    linear-gradient(rgba(96, 165, 250, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(96, 165, 250, 0.025) 1px, transparent 1px);
+  background-size: 96px 96px, 96px 96px, 24px 24px, 24px 24px;
+}
+
+.glass-panel {
+  background: rgba(11, 16, 24, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.glass-panel-light {
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.surface-card {
+  background: linear-gradient(180deg, rgba(16, 23, 34, 0.96) 0%, rgba(11, 16, 24, 0.98) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.13);
+}
+
+.surface-card:hover {
+  border-color: rgba(234, 179, 84, 0.3);
+}
+
+.brass-glow {
+  box-shadow: 0 0 0 1px rgba(234, 179, 84, 0.25), 0 10px 36px -10px rgba(217, 155, 56, 0.32);
+}
+
+@keyframes scanline {
+  0% { transform: translateY(-100%); opacity: 0; }
+  20% { opacity: 0.7; }
+  80% { opacity: 0.7; }
+  100% { transform: translateY(100%); opacity: 0; }
+}
+
+.animate-scanline {
+  animation: scanline 3.4s ease-in-out infinite;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0b1018;
+}
+::-webkit-scrollbar-thumb {
+  background: #222e42;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #33435d;
+}
