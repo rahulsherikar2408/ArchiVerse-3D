@@ -133,15 +133,15 @@ def _execute_reconstruct_sync(
             )
         )
 
-    # If Gemini identified a tighter floor-plan crop region (excluding sidebars/legends),
-    # re-run deterministic CV strictly inside that region so walls & rooms stay clean.
+    # If Gemini identified a much smaller sub-region (e.g. sheet with large sidebars/legends/schedules),
+    # re-run deterministic CV inside a generously padded box, preserving full walls & room counts.
     if gemini_res and gemini_res.floorPlanCropBox and len(gemini_res.floorPlanCropBox) == 4:
         ymin_n, xmin_n, ymax_n, xmax_n = gemini_res.floorPlanCropBox
         if 0 <= ymin_n < ymax_n <= 1000 and 0 <= xmin_n < xmax_n <= 1000:
             crop_frac = ((xmax_n - xmin_n) * (ymax_n - ymin_n)) / 1_000_000.0
-            if 0.25 <= crop_frac <= 0.88:
+            if 0.22 <= crop_frac <= 0.68:
                 pw, ph = bp.metrics.processedWidth, bp.metrics.processedHeight
-                pad_x, pad_y = int(pw * 0.015), int(ph * 0.015)
+                pad_x, pad_y = int(pw * 0.045), int(ph * 0.045)
                 crop_box = (
                     max(0, int((xmin_n / 1000.0) * pw) - pad_x),
                     max(0, int((ymin_n / 1000.0) * ph) - pad_y),
@@ -149,7 +149,10 @@ def _execute_reconstruct_sync(
                     min(ph, int((ymax_n / 1000.0) * ph) + pad_y),
                 )
                 refined_cv = run_cv_detection(bp, crop_bbox_px=crop_box)
-                if len(refined_cv.walls) >= 4 and len(refined_cv.rooms) >= 2:
+                if (
+                    len(refined_cv.walls) >= max(4, int(len(cv_res.walls) * 0.9))
+                    and len(refined_cv.rooms) >= max(2, len(cv_res.rooms))
+                ):
                     cv_res = refined_cv
                     stage_logs.append(
                         StageLog(

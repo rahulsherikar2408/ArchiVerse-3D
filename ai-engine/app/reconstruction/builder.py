@@ -913,7 +913,8 @@ def build_structural_reconstruction(
         w_len = wall_lengths[w_obj.id]
         min_fit = 0.76 if kind == "door" else 0.55
         if kind == "door":
-            width_m = max(0.92 if not scale_info.verified else 0.78, min(width_m, 2.2))
+            max_door_w = 1.90 if swing in ("double", "sliding") else (1.40 if is_main else 1.25)
+            width_m = max(0.92 if not scale_info.verified else 0.78, min(width_m, max_door_w))
         else:
             width_m = max(0.55, min(width_m, 4.2))
 

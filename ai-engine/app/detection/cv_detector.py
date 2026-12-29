@@ -471,7 +471,8 @@ def _extract_orthogonal_strips(
     Splits wall mask strictly into dominant axial strips so wall intersections never swallow segments.
     """
     h, w = wall_mask.shape[:2]
-    klen = max(24, int(min_length))
+    # Keep axial kernel compact (~20-32px) so short masonry piers between windows/doors survive!
+    klen = max(20, min(32, int(round(min_length * 0.62))))
     if axis == "H":
         kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (klen, 1))
     else:
@@ -503,7 +504,7 @@ def _extract_orthogonal_strips(
                     pure[y, run[0] : run[-1] + 1] = 0
 
     # Drop tiny residual fragments left over right around severed junctions, keeping true wall piers
-    seg_k = max(16, int(round(min_length * 0.55)))
+    seg_k = max(14, int(round(klen * 0.55)))
     pure = cv2.morphologyEx(
         pure,
         cv2.MORPH_OPEN,
@@ -524,7 +525,7 @@ def _extract_orthogonal_strips(
             if not np.any(valid_cols):
                 continue
             thickness = float(np.median(col_counts[valid_cols]))
-            if thickness > max_thickness * 1.9 or thickness < 2:
+            if thickness > max_thickness * 1.45 or thickness < 2 or bw < thickness * 1.35:
                 continue
             y_indices = np.arange(bh)[:, None]
             ys_mean = (y_indices * comp).sum(axis=0)[valid_cols] / col_counts[valid_cols]
@@ -539,7 +540,7 @@ def _extract_orthogonal_strips(
             if not np.any(valid_rows):
                 continue
             thickness = float(np.median(row_counts[valid_rows]))
-            if thickness > max_thickness * 1.9 or thickness < 2:
+            if thickness > max_thickness * 1.45 or thickness < 2 or bh < thickness * 1.35:
                 continue
             x_indices = np.arange(bw)[None, :]
             xs_mean = (x_indices * comp).sum(axis=1)[valid_rows] / row_counts[valid_rows]
@@ -547,6 +548,32 @@ def _extract_orthogonal_strips(
             raw_strips.append((cx, float(y), cx, float(y + bh), thickness))
 
     return raw_strips
+
+
+def _count_glazing_lines(
+    roi_bin: np.ndarray,
+    roi_gray: Optional[np.ndarray],
+    axis: Literal["H", "V"],
+) -> tuple[int, int, int]:
+    """Return (distinct_lines, continuous_lines, solid_glazing_lines) using both binary_ink and gray glazing strokes."""
+    mean_axis = 1 if axis == "H" else 0
+    row_density = np.mean(roi_bin > 0, axis=mean_axis)
+    cont_bin = int(np.sum(row_density > 0.55))
+    solid_bin = int(np.sum(row_density > 0.68))
+    lc_bin = np.where(row_density > 0.48)[0]
+    dist_bin = len(np.split(lc_bin, np.where(np.diff(lc_bin) > 2)[0] + 1)) if len(lc_bin) else 0
+
+    if roi_gray is None or roi_gray.size == 0:
+        return dist_bin, cont_bin, solid_bin
+
+    # Gray threshold (< 218) captures crisp CAD window mullions/sills erased by binary Otsu thresholding
+    gray_density = np.mean(roi_gray < 218, axis=mean_axis)
+    cont_gray = int(np.sum(gray_density > 0.52))
+    solid_gray = int(np.sum(gray_density > 0.65))
+    lc_gray = np.where(gray_density > 0.45)[0]
+    dist_gray = len(np.split(lc_gray, np.where(np.diff(lc_gray) > 2)[0] + 1)) if len(lc_gray) else 0
+
+    return max(dist_bin, dist_gray), max(cont_bin, cont_gray), max(solid_bin, solid_gray)
 
 
 def _has_opening_evidence(
@@ -557,10 +584,12 @@ def _has_opening_evidence(
     thickness: float,
     binary_ink: np.ndarray,
     color_bgr: np.ndarray,
+    gray: Optional[np.ndarray] = None,
 ) -> bool:
-    """Check whether a wide gap between two collinear wall piers actually contains glazing lines or cyan tint."""
+    """Check whether a gap between collinear wall piers contains glazing lines, cyan tint, or door swing arc."""
     h, w = binary_ink.shape[:2]
-    half_t = max(6, int(round(thickness * 0.85)))
+    half_t = max(6, int(round(thickness * 0.65)))
+    gap_len = g_end - g_start
     if axis == "H":
         x0 = max(0, int(round(g_start)) + 3)
         x1 = min(w, int(round(g_end)) - 3)
@@ -569,13 +598,29 @@ def _has_opening_evidence(
         if x1 - x0 < 12 or y1 - y0 < 4:
             return False
         roi = binary_ink[y0:y1, x0:x1]
+        roi_g = gray[y0:y1, x0:x1] if gray is not None else None
         color_roi = color_bgr[y0:y1, x0:x1]
-        row_density = np.mean(roi > 0, axis=1)
-        line_rows = np.where(row_density > 0.50)[0]
-        distinct = len(np.split(line_rows, np.where(np.diff(line_rows) > 2)[0] + 1)) if len(line_rows) else 0
+        distinct, cont, _ = _count_glazing_lines(roi, roi_g, "H")
         b_mean = float(np.mean(color_roi[:, :, 0]))
         r_mean = float(np.mean(color_roi[:, :, 2]))
-        return distinct >= 2 or (distinct >= 1 and (b_mean - r_mean) > 12.0)
+        if distinct >= 2 or (cont >= 1 and (b_mean - r_mean) > 12.0):
+            return True
+        # Check for jamb-attached door swing arc if gap is within double-door / door+sidelight span
+        if gap_len <= 240.0:
+            near_off = int(thickness * 0.5 + 2)
+            near_end = int(thickness * 0.5 + min(30, max(16, gap_len * 0.28)))
+            edge_w = max(5, min(10, (x1 - x0) // 10))
+            for sy0, sy1 in (
+                (max(0, int(round(coord)) - near_end), max(0, int(round(coord)) - near_off)),
+                (min(h, int(round(coord)) + near_off), min(h, int(round(coord)) + near_end)),
+            ):
+                npatch = binary_ink[sy0:sy1, x0:x1]
+                if npatch.size and npatch.shape[1] >= edge_w * 2:
+                    jl = float(np.mean(npatch[:, :edge_w] > 0))
+                    jr = float(np.mean(npatch[:, -edge_w:] > 0))
+                    if max(jl, jr) >= 0.14 and abs(jl - jr) >= 0.08:
+                        return True
+        return False
     else:
         y0 = max(0, int(round(g_start)) + 3)
         y1 = min(h, int(round(g_end)) - 3)
@@ -584,13 +629,28 @@ def _has_opening_evidence(
         if y1 - y0 < 12 or x1 - x0 < 4:
             return False
         roi = binary_ink[y0:y1, x0:x1]
+        roi_g = gray[y0:y1, x0:x1] if gray is not None else None
         color_roi = color_bgr[y0:y1, x0:x1]
-        col_density = np.mean(roi > 0, axis=0)
-        line_cols = np.where(col_density > 0.50)[0]
-        distinct = len(np.split(line_cols, np.where(np.diff(line_cols) > 2)[0] + 1)) if len(line_cols) else 0
+        distinct, cont, _ = _count_glazing_lines(roi, roi_g, "V")
         b_mean = float(np.mean(color_roi[:, :, 0]))
         r_mean = float(np.mean(color_roi[:, :, 2]))
-        return distinct >= 2 or (distinct >= 1 and (b_mean - r_mean) > 12.0)
+        if distinct >= 2 or (cont >= 1 and (b_mean - r_mean) > 12.0):
+            return True
+        if gap_len <= 240.0:
+            near_off = int(thickness * 0.5 + 2)
+            near_end = int(thickness * 0.5 + min(30, max(16, gap_len * 0.28)))
+            edge_h = max(5, min(10, (y1 - y0) // 10))
+            for sx0, sx1 in (
+                (max(0, int(round(coord)) - near_end), max(0, int(round(coord)) - near_off)),
+                (min(w, int(round(coord)) + near_off), min(w, int(round(coord)) + near_end)),
+            ):
+                npatch = binary_ink[y0:y1, sx0:sx1]
+                if npatch.size and npatch.shape[0] >= edge_h * 2:
+                    jt = float(np.mean(npatch[:edge_h, :] > 0))
+                    jb = float(np.mean(npatch[-edge_h:, :] > 0))
+                    if max(jt, jb) >= 0.14 and abs(jt - jb) >= 0.08:
+                        return True
+        return False
 
 
 def _merge_collinear_strips_and_find_gaps(
@@ -599,13 +659,15 @@ def _merge_collinear_strips_and_find_gaps(
     axis_tol: float,
     max_gap_px: float,
     wide_gap_px: float = 0.0,
+    single_door_px: float = 0.0,
     binary_ink: Optional[np.ndarray] = None,
     color_bgr: Optional[np.ndarray] = None,
+    gray: Optional[np.ndarray] = None,
 ) -> tuple[list[tuple[float, float, float, float, float]], list[tuple[int, float, float]]]:
     """
     Merge collinear wall fragments broken by door/window openings into continuous topological walls,
     recording every gap `(wall_idx, gap_start_offset, gap_end_offset)` along the merged wall!
-    Supports evidence-guided merging across wide living-room sliding windows.
+    Supports evidence-guided merging across windows and doors while rejecting empty corridor spans.
     """
     if not strips:
         return [], []
@@ -655,15 +717,27 @@ def _merge_collinear_strips_and_find_gaps(
                 cur_s, cur_e, cur_t_list = s_start, s_end, [s_t]
         clean_spans.append((cur_s, cur_e, float(np.median(cur_t_list))))
 
-        # Merge across door/window gaps (plus wide windows confirmed by glazing lines!)
+        # Merge across door/window gaps; interior spans wider than a single door require opening evidence!
         chain = [clean_spans[0]]
+        eff_single = single_door_px if single_door_px > 0 else max_gap_px
         for nxt in clean_spans[1:]:
             gap_len = nxt[0] - chain[-1][1]
             avg_t = float(np.median([c[2] for c in chain] + [nxt[2]]))
-            should_merge = gap_len <= max_gap_px
-            if not should_merge and wide_gap_px > max_gap_px and gap_len <= wide_gap_px:
+            should_merge = gap_len <= eff_single
+            if not should_merge and gap_len <= max_gap_px:
+                # Thick exterior walls can enclose side-by-side openings/recesses; thin interior gaps > eff_single
+                # MUST show glazing lines or door-arc evidence so open hallways/entries never get walled shut!
                 if binary_ink is not None and color_bgr is not None:
-                    should_merge = _has_opening_evidence(axis, coord, chain[-1][1], nxt[0], avg_t, binary_ink, color_bgr)
+                    should_merge = _has_opening_evidence(
+                        axis, coord, chain[-1][1], nxt[0], avg_t, binary_ink, color_bgr, gray=gray
+                    )
+                if not should_merge and max(c[2] for c in chain + [nxt]) >= avg_t and avg_t >= 20.0:
+                    should_merge = True
+            elif not should_merge and wide_gap_px > max_gap_px and gap_len <= wide_gap_px:
+                if binary_ink is not None and color_bgr is not None:
+                    should_merge = _has_opening_evidence(
+                        axis, coord, chain[-1][1], nxt[0], avg_t, binary_ink, color_bgr, gray=gray
+                    )
             if should_merge:
                 chain.append(nxt)
             else:
@@ -705,6 +779,7 @@ def _classify_gap_and_swing(
     g_end_px: float,
     binary_ink: np.ndarray,
     color_bgr: np.ndarray,
+    gray: Optional[np.ndarray] = None,
 ) -> tuple[Literal["door", "window"], str, str, float]:
     """
     Distinguish window glazing lines inside a wall gap from door openings (and detect swing arcs!).
@@ -718,29 +793,21 @@ def _classify_gap_and_swing(
         x0 = max(0, int(round(wall.x1 + g_start_px)) + 2)
         x1 = min(w, int(round(wall.x1 + g_end_px)) - 2)
         yc = int(round(wall.y1))
-        half_t = max(4, int(round(t * (0.62 if wall.is_exterior else 0.42))))
+        half_t = max(4, int(round(t * (0.56 if wall.is_exterior else 0.42))))
         y0 = max(0, yc - half_t)
         y1 = min(h, yc + half_t)
         roi = binary_ink[y0:y1, x0:x1]
+        roi_g = gray[y0:y1, x0:x1] if gray is not None else None
         color_roi = color_bgr[y0:y1, x0:x1]
         if roi.size == 0 or roi.shape[1] < 6:
             return "door", "unknown", "start", 0.55
 
         # Window indicator 1: continuous parallel horizontal glazing/sill lines spanning most of the gap
-        row_density = np.mean(roi > 0, axis=1)
-        continuous_lines = int(np.sum(row_density > 0.55))
-        solid_glazing_lines = int(np.sum(row_density > 0.68))
+        distinct_lines, continuous_lines, solid_glazing_lines = _count_glazing_lines(roi, roi_g, "H")
         # Window indicator 2: bluish/cyan tint inside glazing gap (common in CAD floor plans)
         b_mean = float(np.mean(color_roi[:, :, 0]))
         r_mean = float(np.mean(color_roi[:, :, 2]))
         has_glazing_tint = (b_mean - r_mean) > 18.0
-
-        # Group contiguous bright rows as distinct parallel lines
-        line_rows = np.where(row_density > 0.48)[0]
-        distinct_lines = 0
-        if len(line_rows) > 0:
-            splits = np.where(np.diff(line_rows) > 2)[0] + 1
-            distinct_lines = len(np.split(line_rows, splits))
 
         # Check adjacent areas AND direct wall-face leaf attachment (distinguishes real doors from nearby pianos/tables)
         pad = int(max(20, min(gap_w * 1.05, 180)))
@@ -770,6 +837,11 @@ def _classify_gap_and_swing(
                 jl = float(np.mean(near_patch[:, :edge_w] > 0))
                 jr = float(np.mean(near_patch[:, -edge_w:] > 0))
                 jamb_leaf = max(jl, jr) >= 0.12
+
+        # Crisp multi-line glazing on exterior wall (without an attached swing leaf) is ALWAYS a window,
+        # even when exterior dimension numbers sit inside above/below padding!
+        if wall.is_exterior and distinct_lines >= 2 and not (jamb_leaf and asym >= 0.25 and solid_glazing_lines < 2):
+            return "window", "unknown", "start", 0.86 if distinct_lines >= 3 else 0.80
 
         has_strong_door_arc = (jamb_leaf and asym >= 0.20) or (
             max(above_ink, below_ink) >= 0.032 and asym >= 0.28 and solid_glazing_lines < 2
@@ -801,26 +873,19 @@ def _classify_gap_and_swing(
         y0 = max(0, int(round(wall.y1 + g_start_px)) + 2)
         y1 = min(h, int(round(wall.y1 + g_end_px)) - 2)
         xc = int(round(wall.x1))
-        half_t = max(4, int(round(t * (0.62 if wall.is_exterior else 0.42))))
+        half_t = max(4, int(round(t * (0.56 if wall.is_exterior else 0.42))))
         x0 = max(0, xc - half_t)
         x1 = min(w, xc + half_t)
         roi = binary_ink[y0:y1, x0:x1]
+        roi_g = gray[y0:y1, x0:x1] if gray is not None else None
         color_roi = color_bgr[y0:y1, x0:x1]
         if roi.size == 0 or roi.shape[0] < 6:
             return "door", "unknown", "start", 0.55
 
-        col_density = np.mean(roi > 0, axis=0)
-        continuous_lines = int(np.sum(col_density > 0.55))
-        solid_glazing_lines = int(np.sum(col_density > 0.68))
+        distinct_lines, continuous_lines, solid_glazing_lines = _count_glazing_lines(roi, roi_g, "V")
         b_mean = float(np.mean(color_roi[:, :, 0]))
         r_mean = float(np.mean(color_roi[:, :, 2]))
         has_glazing_tint = (b_mean - r_mean) > 18.0
-
-        line_cols = np.where(col_density > 0.48)[0]
-        distinct_lines = 0
-        if len(line_cols) > 0:
-            splits = np.where(np.diff(line_cols) > 2)[0] + 1
-            distinct_lines = len(np.split(line_cols, splits))
 
         pad = int(max(20, min(gap_w * 1.05, 180)))
         near_off = int(t * 0.5 + 2)
@@ -849,6 +914,9 @@ def _classify_gap_and_swing(
                 jt = float(np.mean(near_patch[:edge_h, :] > 0))
                 jb = float(np.mean(near_patch[-edge_h:, :] > 0))
                 jamb_leaf = max(jt, jb) >= 0.12
+
+        if wall.is_exterior and distinct_lines >= 2 and not (jamb_leaf and asym >= 0.25 and solid_glazing_lines < 2):
+            return "window", "unknown", "start", 0.86 if distinct_lines >= 3 else 0.80
 
         has_strong_door_arc = (jamb_leaf and asym >= 0.20) or (
             max(left_ink, right_ink) >= 0.032 and asym >= 0.28 and solid_glazing_lines < 2
@@ -939,7 +1007,8 @@ def _detect_rooms(
 
     num, labels, stats, centroids = cv2.connectedComponentsWithStats(interior, connectivity=4)
     rooms: list[RawRoom] = []
-    min_room_area = max(900.0, bbox_area * 0.022)
+    # Lower area floor (0.8% of building bbox) preserves compact rooms like Utility Closets, WCs, and Saunas
+    min_room_area = max(900.0, bbox_area * 0.008)
 
     room_idx = 1
     for i in range(1, num):
@@ -1171,11 +1240,17 @@ def _extend_corner_door_gaps(
             continue
         for side in ("start", "end"):
             ex, ey = (wl.x1, wl.y1) if side == "start" else (wl.x2, wl.y2)
-            # Skip if already touching another wall
-            already_joined = any(
-                other.id != wl.id and _point_to_seg_px(ex, ey, other.x1, other.y1, other.x2, other.y2) <= perp_tol
-                for other in walls
-            )
+            # Only consider this end already joined if a perpendicular wall meets right at the endpoint
+            # or blocks the forward extension direction (never let an interior cross-wall *behind* the endpoint
+            # stop us from reaching the corner wall across a doorway!).
+            touch_tol = max(12.0, wl.thickness_px * 0.85)
+            already_joined = False
+            for other in walls:
+                if other.id == wl.id:
+                    continue
+                if _point_to_seg_px(ex, ey, other.x1, other.y1, other.x2, other.y2) <= touch_tol:
+                    already_joined = True
+                    break
             if already_joined:
                 continue
 
@@ -1263,22 +1338,47 @@ def _extend_corner_door_gaps(
 
 
 def _snap_endpoints_to_orthogonal_walls(walls: list[RawWallSegment], snap_tol: float = 18.0) -> None:
-    """Snap nearby H/V wall endpoints to perpendicular wall centerlines so corners meet cleanly."""
+    """
+    Snap nearby H/V wall endpoints to perpendicular wall centerlines so corners meet cleanly.
+    Never collapses a short pier by snapping BOTH ends onto the same perpendicular wall or shrinking >35%!
+    """
     h_walls = [wl for wl in walls if wl.orientation == "H"]
     v_walls = [wl for wl in walls if wl.orientation == "V"]
 
     for hw in h_walls:
+        orig_len = max(1.0, hw.x2 - hw.x1)
+        max_shrink = max(6.0, orig_len * 0.35)
         for vw in v_walls:
-            # Check intersection neighborhood
-            if (vw.y1 - snap_tol) <= hw.y1 <= (vw.y2 + snap_tol):
-                if abs(hw.x1 - vw.x1) <= snap_tol:
+            if not ((vw.y1 - snap_tol) <= hw.y1 <= (vw.y2 + snap_tol)):
+                continue
+            inward_cap = min(max_shrink, max(10.0, vw.thickness_px * 0.72))
+            d1 = abs(hw.x1 - vw.x1)
+            d2 = abs(hw.x2 - vw.x1)
+            if d1 <= snap_tol and d1 <= d2:
+                shrink = vw.x1 - hw.x1  # >0 means moving inward right
+                if shrink <= inward_cap and (hw.x2 - vw.x1) >= 8.0:
                     hw.x1 = vw.x1
-                if abs(hw.x2 - vw.x1) <= snap_tol:
+            elif d2 <= snap_tol and d2 < d1:
+                shrink = hw.x2 - vw.x1  # >0 means moving inward left
+                if shrink <= inward_cap and (vw.x1 - hw.x1) >= 8.0:
                     hw.x2 = vw.x1
-            if (hw.x1 - snap_tol) <= vw.x1 <= (hw.x2 + snap_tol):
-                if abs(vw.y1 - hw.y1) <= snap_tol:
+
+    for vw in v_walls:
+        orig_len = max(1.0, vw.y2 - vw.y1)
+        max_shrink = max(6.0, orig_len * 0.35)
+        for hw in h_walls:
+            if not ((hw.x1 - snap_tol) <= vw.x1 <= (hw.x2 + snap_tol)):
+                continue
+            inward_cap = min(max_shrink, max(10.0, hw.thickness_px * 0.72))
+            d1 = abs(vw.y1 - hw.y1)
+            d2 = abs(vw.y2 - hw.y1)
+            if d1 <= snap_tol and d1 <= d2:
+                shrink = hw.y1 - vw.y1
+                if shrink <= inward_cap and (vw.y2 - hw.y1) >= 8.0:
                     vw.y1 = hw.y1
-                if abs(vw.y2 - hw.y1) <= snap_tol:
+            elif d2 <= snap_tol and d2 < d1:
+                shrink = vw.y2 - hw.y1
+                if shrink <= inward_cap and (hw.y1 - vw.y1) >= 8.0:
                     vw.y2 = hw.y1
 
 
@@ -1374,8 +1474,9 @@ def run_cv_detection(
     notes.append(f"Wall extraction mode: {wall_mode} (ext~{ext_t:.1f}px, int~{int_t:.1f}px)")
 
     min_wall_len = max(32.0, min_dim * 0.045)
-    # Primary gap limit covers doors & standard windows; wide_gap_px handles wide living-room sliding windows
-    # ONLY when continuous glazing lines / window tint exist between collinear wall piers!
+    # Primary gap limit covers doors & standard windows; single_door_px governs blind interior merging;
+    # wide_gap_px handles wide living-room sliding windows when glazing lines or door swing exist!
+    single_door_px = max(85.0, min(min_dim * 0.125, ext_t * 4.8))
     max_gap_px = max(85.0, min(min_dim * 0.22, ext_t * 18.0))
     wide_gap_px = max(max_gap_px, min(w, h) * 0.48)
     axis_tol = max(12.0, ext_t * 1.15)
@@ -1383,13 +1484,21 @@ def run_cv_detection(
     h_strips = _extract_orthogonal_strips(wall_mask, "H", max_thickness=max(26.0, ext_t * 1.4), min_length=min_wall_len)
     v_strips = _extract_orthogonal_strips(wall_mask, "V", max_thickness=max(26.0, ext_t * 1.4), min_length=min_wall_len)
 
+    # Filter out ultra-thin furniture/countertop edges (e.g. 4px cabinet lines) on plans with thick walls
+    if int_t >= 9.0:
+        min_wall_t = max(4.8, int_t * 0.36)
+        h_strips = [s for s in h_strips if s[4] >= min_wall_t]
+        v_strips = [s for s in v_strips if s[4] >= min_wall_t]
+
     h_merged, h_gaps = _merge_collinear_strips_and_find_gaps(
         h_strips, "H", axis_tol=axis_tol, max_gap_px=max_gap_px,
-        wide_gap_px=wide_gap_px, binary_ink=bp.binary_ink, color_bgr=bp.color_bgr,
+        wide_gap_px=wide_gap_px, single_door_px=single_door_px,
+        binary_ink=bp.binary_ink, color_bgr=bp.color_bgr, gray=bp.gray,
     )
     v_merged, v_gaps = _merge_collinear_strips_and_find_gaps(
         v_strips, "V", axis_tol=axis_tol, max_gap_px=max_gap_px,
-        wide_gap_px=wide_gap_px, binary_ink=bp.binary_ink, color_bgr=bp.color_bgr,
+        wide_gap_px=wide_gap_px, single_door_px=single_door_px,
+        binary_ink=bp.binary_ink, color_bgr=bp.color_bgr, gray=bp.gray,
     )
 
     walls: list[RawWallSegment] = []
@@ -1404,6 +1513,58 @@ def run_cv_detection(
         wl = RawWallSegment(id=f"wall_v{i+1}", orientation="V", x1=x1, y1=y1, x2=x2, y2=y2, thickness_px=t, confidence=0.84)
         walls.append(wl)
         v_idx_map[i] = wl
+
+    # Drop isolated floating exterior symbols/arrows (e.g. entrance porch arrow cross) that sit
+    # outside/disconnected from the main building wall graph so they never skew exterior bbox!
+    def _drop_disconnected_wall_islands(wlist: list[RawWallSegment]) -> list[RawWallSegment]:
+        if len(wlist) <= 4:
+            return wlist
+        conn_tol = min(28.0, max(14.0, ext_t * 0.90))
+        n = len(wlist)
+        # First drop short unmerged stubs (< min_wall_len) that don't bridge two long structural walls
+        long_flags = [math.hypot(wl.x2 - wl.x1, wl.y2 - wl.y1) >= min_wall_len for wl in wlist]
+        adj_g: list[list[int]] = [[] for _ in range(n)]
+        for i in range(n):
+            for j in range(i + 1, n):
+                a, b = wlist[i], wlist[j]
+                if (
+                    _point_to_seg_px(a.x1, a.y1, b.x1, b.y1, b.x2, b.y2) <= conn_tol
+                    or _point_to_seg_px(a.x2, a.y2, b.x1, b.y1, b.x2, b.y2) <= conn_tol
+                    or _point_to_seg_px(b.x1, b.y1, a.x1, a.y1, a.x2, a.y2) <= conn_tol
+                    or _point_to_seg_px(b.x2, b.y2, a.x1, a.y1, a.x2, a.y2) <= conn_tol
+                ):
+                    adj_g[i].append(j)
+                    adj_g[j].append(i)
+        seen = [False] * n
+        comps: list[tuple[float, list[int]]] = []
+        for i in range(n):
+            if seen[i]:
+                continue
+            stack = [i]
+            seen[i] = True
+            comp: list[int] = []
+            while stack:
+                cur = stack.pop()
+                comp.append(cur)
+                for nb in adj_g[cur]:
+                    if not seen[nb]:
+                        seen[nb] = True
+                        stack.append(nb)
+            total_l = sum(math.hypot(wlist[k].x2 - wlist[k].x1, wlist[k].y2 - wlist[k].y1) for k in comp)
+            comps.append((total_l, comp))
+        comps.sort(key=lambda c: c[0], reverse=True)
+        max_comp_len = comps[0][0] if comps else 0.0
+        kept_indices: set[int] = set()
+        for clen, comp in comps:
+            max_seg = max(math.hypot(wlist[k].x2 - wlist[k].x1, wlist[k].y2 - wlist[k].y1) for k in comp)
+            if clen >= max_comp_len * 0.20 or max_seg >= max(min_wall_len * 2.2, min_dim * 0.16):
+                for k in comp:
+                    # Keep short (< min_wall_len) wall ONLY if it connects directly to at least one long wall
+                    if long_flags[k] or any(long_flags[nb] for nb in adj_g[k]):
+                        kept_indices.add(k)
+        return [wlist[k] for k in range(n) if k in kept_indices]
+
+    walls = _drop_disconnected_wall_islands(walls)
 
     # Track original wall start before corner snapping so gap offsets remain exact
     orig_starts: dict[str, tuple[float, float]] = {wl.id: (wl.x1, wl.y1) for wl in walls}
@@ -1425,7 +1586,8 @@ def run_cv_detection(
                 elif wl.orientation == "V" and (abs(wl.x1 - min_x) <= (max_x - min_x) * 0.08 or abs(wl.x1 - max_x) <= (max_x - min_x) * 0.08):
                     wl.is_exterior = True
 
-    _snap_endpoints_to_orthogonal_walls(walls, snap_tol=max(22.0, ext_t * 2.1))
+    _snap_endpoints_to_orthogonal_walls(walls, snap_tol=min(35.0, max(18.0, ext_t * 1.1)))
+    walls = [wl for wl in walls if math.hypot(wl.x2 - wl.x1, wl.y2 - wl.y1) >= max(14.0, min_wall_len * 0.4)]
     walls = _dedupe_parallel_echo_walls(walls, ext_t)
     walls = _drop_isolated_furniture_bars(walls, min_dim, ext_t)
     kept_ids = {wl.id for wl in walls}
@@ -1473,7 +1635,9 @@ def run_cv_detection(
                 else:
                     scx, scy = wl.x1, wl.y1 + (sg0 + sg1) * 0.5
 
-                kind, swing, hinge, conf = _classify_gap_and_swing(wl, sg0, sg1, bp.binary_ink, bp.color_bgr)
+                kind, swing, hinge, conf = _classify_gap_and_swing(
+                    wl, sg0, sg1, bp.binary_ink, bp.color_bgr, gray=bp.gray
+                )
                 if kind == "window":
                     windows.append(
                         RawOpening(

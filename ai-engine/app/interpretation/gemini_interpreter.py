@@ -214,7 +214,7 @@ def interpret_with_gemini(
 
         response = None
         last_exc: Optional[Exception] = None
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 response = client.models.generate_content(
                     model=settings.gemini_model,
@@ -222,14 +222,15 @@ def interpret_with_gemini(
                     config=types.GenerateContentConfig(
                         response_mime_type="application/json",
                         temperature=0.1,
+                        max_output_tokens=8192,
                     ),
                 )
                 break
             except Exception as api_exc:
                 last_exc = api_exc
                 msg = str(api_exc).upper()
-                if attempt == 0 and ("503" in msg or "UNAVAILABLE" in msg or "429" in msg):
-                    time.sleep(1.5)
+                if attempt < 2 and ("503" in msg or "UNAVAILABLE" in msg or "429" in msg or "TIMEOUT" in msg):
+                    time.sleep(1.5 * (attempt + 1))
                     continue
                 raise
         if response is None and last_exc is not None:
@@ -237,7 +238,15 @@ def interpret_with_gemini(
         raw_text = (response.text or "").strip()
         if raw_text.startswith("```"):
             raw_text = raw_text.strip("`").removeprefix("json").strip()
-        parsed = json.loads(raw_text)
+        try:
+            parsed = json.loads(raw_text)
+        except json.JSONDecodeError:
+            first_b = raw_text.find("{")
+            last_b = raw_text.rfind("}")
+            if first_b != -1 and last_b > first_b:
+                parsed = json.loads(raw_text[first_b : last_b + 1])
+            else:
+                raise
         result = GeminiSemanticResult.model_validate(parsed)
         return result, True, settings.gemini_model, []
     except Exception as exc:
