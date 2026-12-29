@@ -24,12 +24,38 @@ export interface PlayerTelemetry {
   speed: number;
 }
 
+export interface NearbyDoorInfo {
+  id: string;
+  label: string;
+  distance: number;
+}
+
+/**
+ * Compute exact ±90° (±π/2) door swing angle so the door ALWAYS opens AWAY
+ * from the side the character is currently standing on (Minecraft-style).
+ */
+export function computePushAwayOpenDelta(
+  playerX: number,
+  playerZ: number,
+  doorX: number,
+  doorZ: number,
+  wallAngleY: number,
+  hingeSide: 'start' | 'end' = 'start'
+): number {
+  const localDir = hingeSide === 'end' ? -1 : 1;
+  // In Three.js Y-rotation by wallAngleY, door local +Z normal points to (sin(angleY), cos(angleY)).
+  const signedSide = (playerX - doorX) * Math.sin(wallAngleY) + (playerZ - doorZ) * Math.cos(wallAngleY);
+  return (signedSide >= 0 ? 1 : -1) * localDir * (Math.PI / 2);
+}
+
 interface CharacterControllerProps {
   structural: StructuralReconstruction;
   perspective: PerspectiveMode;
   onTogglePerspective: () => void;
   onPointerLockChange: (locked: boolean) => void;
   onRoomChange: (roomName: string) => void;
+  onNearbyDoorChange?: (door: NearbyDoorInfo | null) => void;
+  onToggleDoor?: (doorId: string, openDelta: number) => void;
   telemetryRef?: React.MutableRefObject<PlayerTelemetry>;
   touchInputRef?: React.MutableRefObject<TouchInputState>;
 }
@@ -101,6 +127,8 @@ export const CharacterController: React.FC<CharacterControllerProps> = ({
   onTogglePerspective,
   onPointerLockChange,
   onRoomChange,
+  onNearbyDoorChange,
+  onToggleDoor,
   telemetryRef,
   touchInputRef,
 }) => {
@@ -125,6 +153,8 @@ export const CharacterController: React.FC<CharacterControllerProps> = ({
   const isPointerLockedRef = useRef(false);
   const isDraggingRef = useRef(false);
   const lastRoomRef = useRef<string>('');
+  const nearbyDoorIdRef = useRef<string | null>(null);
+  const playerPosRef = useRef({ x: 0, z: 0 });
   const jumpCooldownRef = useRef(0);
   const camPosSmoothRef = useRef(new THREE.Vector3());
   const camInitializedRef = useRef(false);
@@ -204,6 +234,27 @@ export const CharacterController: React.FC<CharacterControllerProps> = ({
 
       if ((e.code === 'KeyV' || e.key.toLowerCase() === 'v') && !e.repeat) {
         onTogglePerspective();
+        return;
+      }
+
+      if ((e.code === 'KeyF' || e.key.toLowerCase() === 'f') && !e.repeat) {
+        const doorId = nearbyDoorIdRef.current;
+        if (doorId && onToggleDoor) {
+          const door = (structural.doors || []).find((d) => d.id === doorId);
+          const wall = door ? (structural.walls || []).find((w) => w.id === door.wallId) : undefined;
+          const angleY = wall ? wallBasis(wall).angleY : 0;
+          const delta = door
+            ? computePushAwayOpenDelta(
+                playerPosRef.current.x,
+                playerPosRef.current.z,
+                door.position.x,
+                door.position.z,
+                angleY,
+                door.hingeSide === 'end' ? 'end' : 'start'
+              )
+            : Math.PI / 2;
+          onToggleDoor(doorId, delta);
+        }
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -256,7 +307,7 @@ export const CharacterController: React.FC<CharacterControllerProps> = ({
         document.exitPointerLock?.();
       }
     };
-  }, [gl.domElement, onTogglePerspective, onPointerLockChange]);
+  }, [gl.domElement, onTogglePerspective, onPointerLockChange, onToggleDoor, structural]);
 
   useFrame((_, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -350,9 +401,30 @@ export const CharacterController: React.FC<CharacterControllerProps> = ({
       onRoomChange(detectedRoom);
     }
 
+    // Nearest door detection within 2.5m reach for [F] open/close interaction
+    let bestDoor: NearbyDoorInfo | null = null;
+    const doorsList = structural.doors || [];
+    for (const d of doorsList) {
+      const dist = Math.hypot(pos.x - d.position.x, pos.z - d.position.z);
+      if (dist <= 2.5 && (!bestDoor || dist < bestDoor.distance)) {
+        bestDoor = {
+          id: d.id,
+          label: d.isMainEntrance ? 'Main Entrance' : 'Door',
+          distance: dist,
+        };
+      }
+    }
+    const nextDoorId = bestDoor?.id || null;
+    if (nextDoorId !== nearbyDoorIdRef.current) {
+      nearbyDoorIdRef.current = nextDoorId;
+      onNearbyDoorChange?.(bestDoor);
+    }
+
     if (telemetryRef) {
       telemetryRef.current = { x: pos.x, y: pos.y, z: pos.z, yaw: yawRef.current, roomName: detectedRoom, speed: horizSpeed };
     }
+    playerPosRef.current.x = pos.x;
+    playerPosRef.current.z = pos.z;
 
     // Camera placement — seamless switching preserving exact body position!
     const wallH = structural.floors?.[0]?.wallHeight || 2.8;
@@ -423,8 +495,8 @@ export const CharacterController: React.FC<CharacterControllerProps> = ({
       enabledRotations={[false, false, false]}
       canSleep={false}
     >
-      {/* Capsule collider: radius 0.26m (0.52m wide) fits comfortably through every doorway */}
-      <CapsuleCollider args={[0.52, 0.26]} position={[0, 0.78, 0]} />
+      {/* Capsule collider: radius 0.22m (0.44m wide) glides smoothly through every doorway */}
+      <CapsuleCollider args={[0.52, 0.22]} position={[0, 0.74, 0]} />
       <group ref={avatarGroupRef}>
         <RiggedAvatar animStateRef={animStateRef} visible={perspective === 'third'} />
       </group>

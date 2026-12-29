@@ -2,9 +2,10 @@ import React, { Suspense } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Physics } from '@react-three/rapier';
 import type { StructuralReconstruction } from '../../types/archiverse';
-import { ProceduralHouse } from '../components/ProceduralHouse';
+import { ProceduralHouse, type DoorOpenState } from '../components/ProceduralHouse';
 import {
   CharacterController,
+  type NearbyDoorInfo,
   type PerspectiveMode,
   type PlayerTelemetry,
   type TouchInputState,
@@ -14,9 +15,12 @@ interface WalkthroughSceneProps {
   structural: StructuralReconstruction;
   perspective: PerspectiveMode;
   showRoof: boolean;
+  doorStates: Record<string, DoorOpenState>;
   onTogglePerspective: () => void;
   onPointerLockChange: (locked: boolean) => void;
   onRoomChange: (roomName: string) => void;
+  onNearbyDoorChange: (door: NearbyDoorInfo | null) => void;
+  onToggleDoor: (doorId: string, openDelta: number) => void;
   telemetryRef?: React.MutableRefObject<PlayerTelemetry>;
   touchInputRef?: React.MutableRefObject<TouchInputState>;
 }
@@ -25,9 +29,12 @@ export const WalkthroughScene: React.FC<WalkthroughSceneProps> = ({
   structural,
   perspective,
   showRoof,
+  doorStates,
   onTogglePerspective,
   onPointerLockChange,
   onRoomChange,
+  onNearbyDoorChange,
+  onToggleDoor,
   telemetryRef,
   touchInputRef,
 }) => {
@@ -35,7 +42,7 @@ export const WalkthroughScene: React.FC<WalkthroughSceneProps> = ({
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ fov: 64, near: 0.08, far: 140 }}
+      camera={{ fov: 68, near: 0.08, far: 160 }}
       className="h-full w-full"
       onClick={(e) => {
         // Request pointer lock cleanly when user clicks viewport in desktop walkthrough
@@ -73,6 +80,7 @@ export const WalkthroughScene: React.FC<WalkthroughSceneProps> = ({
             showCeiling={true}
             showFurniture={true}
             enablePhysics={true}
+            doorStates={doorStates}
           />
           <CharacterController
             structural={structural}
@@ -80,6 +88,8 @@ export const WalkthroughScene: React.FC<WalkthroughSceneProps> = ({
             onTogglePerspective={onTogglePerspective}
             onPointerLockChange={onPointerLockChange}
             onRoomChange={onRoomChange}
+            onNearbyDoorChange={onNearbyDoorChange}
+            onToggleDoor={onToggleDoor}
             telemetryRef={telemetryRef}
             touchInputRef={touchInputRef}
           />

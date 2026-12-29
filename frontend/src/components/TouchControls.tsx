@@ -1,12 +1,20 @@
 import React from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Footprints } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, DoorOpen, Footprints } from 'lucide-react';
 import type { TouchInputState } from '../three/character/CharacterController';
 
 interface TouchControlsProps {
   touchInputRef: React.MutableRefObject<TouchInputState>;
+  canToggleDoor?: boolean;
+  isDoorOpen?: boolean;
+  onToggleDoor?: () => void;
 }
 
-export const TouchControls: React.FC<TouchControlsProps> = ({ touchInputRef }) => {
+export const TouchControls: React.FC<TouchControlsProps> = ({
+  touchInputRef,
+  canToggleDoor,
+  isDoorOpen,
+  onToggleDoor,
+}) => {
   const setMove = (x: number, y: number) => {
     touchInputRef.current.moveX = x;
     touchInputRef.current.moveY = y;
@@ -53,7 +61,16 @@ export const TouchControls: React.FC<TouchControlsProps> = ({ touchInputRef }) =
       </div>
 
       {/* Action Buttons */}
-      <div className="pointer-events-auto flex flex-col gap-2">
+      <div className="pointer-events-auto flex flex-col items-end gap-2">
+        {canToggleDoor && onToggleDoor && (
+          <button
+            onClick={onToggleDoor}
+            className="flex h-11 items-center gap-1.5 rounded-full border border-amber-400/60 bg-slate-950/80 px-3.5 text-xs font-semibold text-amber-200 backdrop-blur-md active:bg-amber-400 active:text-slate-950"
+          >
+            <DoorOpen className="h-4 w-4" />
+            {isDoorOpen ? 'Close' : 'Open'}
+          </button>
+        )}
         <button
           onTouchStart={() => { touchInputRef.current.run = true; }}
           onTouchEnd={() => { touchInputRef.current.run = false; }}

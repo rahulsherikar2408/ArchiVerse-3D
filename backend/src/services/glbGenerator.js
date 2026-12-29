@@ -183,8 +183,13 @@ export function generateHouseGlb(structural) {
     const nodeName = wall.isExterior ? `wall_ext_${wall.id}` : `wall_int_${wall.id}`;
 
     for (const seg of solidBoxes) {
-      const midAlong = (seg.alongStart + seg.alongEnd) * 0.5;
-      const segLen = seg.alongEnd - seg.alongStart;
+      // Slightly extend outer wall piers at wall start/end by half wall thickness so corners seal seamlessly
+      const extStart = seg.alongStart <= 0.02 ? wall.thickness * 0.5 : 0;
+      const extEnd = seg.alongEnd >= len - 0.02 ? wall.thickness * 0.5 : 0;
+      const a0 = seg.alongStart - extStart;
+      const a1 = seg.alongEnd + extEnd;
+      const midAlong = (a0 + a1) * 0.5;
+      const segLen = a1 - a0;
       const segH = seg.top - seg.bottom;
       const cx = wall.start.x + ux * midAlong;
       const cz = wall.start.z + uz * midAlong;
@@ -210,15 +215,13 @@ export function generateHouseGlb(structural) {
         getAcc(doorNode, 'door_wood').add(createBoxGeometry(rightX, op.height * 0.5, rightZ, frameT, op.height, frameD, angleY));
         getAcc(doorNode, 'door_wood').add(createBoxGeometry(cx, op.height - frameT * 0.5, cz, op.width, frameT, frameD, angleY));
 
-        // Slightly ajar door leaf pivoted around start jamb (real open walkthrough!)
+        // Door leaf closed cleanly inside frame (0 deg) so the generated house shell is completely closed!
         const leafW = Math.max(0.5, op.width - frameT * 2);
         const leafH = op.height - frameT;
-        const swingAngle = angleY + 0.65; // ~37° ajar
-        const hx = wall.start.x + ux * (op.s + frameT);
-        const hz = wall.start.z + uz * (op.s + frameT);
-        const leafCx = hx + Math.cos(-swingAngle) * (leafW * 0.5);
-        const leafCz = hz + Math.sin(-swingAngle) * (leafW * 0.5);
-        getAcc(doorNode, 'door_wood').add(createBoxGeometry(leafCx, leafH * 0.5, leafCz, leafW, leafH, 0.045, swingAngle));
+        const leafMidAlong = op.s + frameT + leafW * 0.5;
+        const leafCx = wall.start.x + ux * leafMidAlong;
+        const leafCz = wall.start.z + uz * leafMidAlong;
+        getAcc(doorNode, 'door_wood').add(createBoxGeometry(leafCx, leafH * 0.5, leafCz, leafW, leafH, 0.048, angleY));
       } else if (op.kind === 'window') {
         const winNode = `window_${op.referenceId || op.id}`;
         const winCy = op.bottom + (op.top - op.bottom) * 0.5;
@@ -262,19 +265,19 @@ export function generateHouseGlb(structural) {
     }
   }
 
-  // 5. Ceiling slab (named node 'ceiling' for easy cutaway toggle)
+  // 5. Ceiling slab (named node 'ceiling' for easy cutaway toggle, flush with top of walls)
   if (floor.hasCeiling !== false) {
-    getAcc('ceiling', 'ceiling').add(createBoxGeometry(0, wallH + 0.06, 0, bw + 0.1, 0.12, bl + 0.1));
+    getAcc('ceiling', 'ceiling').add(createBoxGeometry(0, wallH + 0.05, 0, bw + 0.36, 0.1, bl + 0.36));
   }
 
-  // 6. Roof node (named node 'roof' for cutaway toggle)
+  // 6. Roof node (named node 'roof' for cutaway toggle, flush with wall top — zero daylight gap)
   const roof = structural.roof || { type: 'gable', height: 1.4, overhang: 0.45 };
   if (roof.type !== 'none') {
     if (roof.type === 'flat') {
-      getAcc('roof', 'concrete').add(createBoxGeometry(0, wallH + 0.22, 0, bw + 0.5, 0.22, bl + 0.5));
+      getAcc('roof', 'concrete').add(createBoxGeometry(0, wallH + 0.16, 0, bw + 0.65, 0.22, bl + 0.65));
     } else {
       const rh = Math.max(0.6, roof.height || 1.4);
-      getAcc('roof', 'roof_shingle').add(createGableRoofGeometry(-bw * 0.5, bw * 0.5, -bl * 0.5, bl * 0.5, wallH + 0.1, rh, roof.overhang || 0.45));
+      getAcc('roof', 'roof_shingle').add(createGableRoofGeometry(-bw * 0.5, bw * 0.5, -bl * 0.5, bl * 0.5, wallH, rh, roof.overhang || 0.45));
     }
   }
 

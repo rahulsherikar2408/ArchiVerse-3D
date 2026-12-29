@@ -1,35 +1,149 @@
 import { polygonBounds } from './wallMath.js';
 
 /**
- * Deterministic room-aware furniture layout generator.
- * Keeps clear walkways around door positions and scales/omits items cleanly when a room is compact.
- * Returns normalized furniture item specs:
- * { id, roomId, kind, position: {x, y, z}, rotationY, size: {w, h, d}, color, material }
+ * Deterministic, wall-scoring, door-clearance-safe furniture layout engine.
+ * Computes full 2D swing/walkway clearance rectangles for every door so no sofa, bed,
+ * wardrobe, or table ever blocks a doorway or traps the walkthrough character.
  */
-function dist2D(ax, az, bx, bz) {
-  return Math.hypot(ax - bx, az - bz);
+
+function itemFootprint(x, z, w, d, rotY, pad = 0) {
+  const swap = Math.abs(Math.sin(rotY)) > 0.7;
+  const hw = (swap ? d : w) * 0.5 + pad;
+  const hd = (swap ? w : d) * 0.5 + pad;
+  return { minX: x - hw, maxX: x + hw, minZ: z - hd, maxZ: z + hd };
 }
 
-function isNearAnyDoor(x, z, doors, clearance = 1.05) {
-  return doors.some((d) => dist2D(x, z, d.position.x, d.position.z) < clearance);
+function rectsOverlap(a, b) {
+  return a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
+}
+
+function buildDoorClearanceZones(doors, walls) {
+  const wallMap = new Map(walls.map((w) => [w.id, w]));
+  const zones = [];
+  for (const d of doors) {
+    const wl = wallMap.get(d.wallId);
+    const isHoriz = wl ? Math.abs(wl.end.z - wl.start.z) < Math.abs(wl.end.x - wl.start.x) : true;
+    const halfAlong = Math.max(0.7, d.width * 0.5 + 0.45);
+    const halfAcross = Math.max(1.25, d.width + 0.45);
+    if (isHoriz) {
+      zones.push({
+        minX: d.position.x - halfAlong,
+        maxX: d.position.x + halfAlong,
+        minZ: d.position.z - halfAcross,
+        maxZ: d.position.z + halfAcross,
+      });
+    } else {
+      zones.push({
+        minX: d.position.x - halfAcross,
+        maxX: d.position.x + halfAcross,
+        minZ: d.position.z - halfAlong,
+        maxZ: d.position.z + halfAlong,
+      });
+    }
+  }
+  return zones;
+}
+
+function countDoorsOnSide(side, b, doors) {
+  const tol = 0.65;
+  let c = 0;
+  for (const d of doors) {
+    const px = d.position.x;
+    const pz = d.position.z;
+    if (side === 'north' && Math.abs(pz - b.minZ) <= tol && px >= b.minX - 0.3 && px <= b.maxX + 0.3) c++;
+    if (side === 'south' && Math.abs(pz - b.maxZ) <= tol && px >= b.minX - 0.3 && px <= b.maxX + 0.3) c++;
+    if (side === 'west' && Math.abs(px - b.minX) <= tol && pz >= b.minZ - 0.3 && pz <= b.maxZ + 0.3) c++;
+    if (side === 'east' && Math.abs(px - b.maxX) <= tol && pz >= b.minZ - 0.3 && pz <= b.maxZ + 0.3) c++;
+  }
+  return c;
+}
+
+function rankSidesByDoorFreedom(b, doors) {
+  return ['north', 'west', 'east', 'south'].sort(
+    (a, c) => countDoorsOnSide(a, b, doors) - countDoorsOnSide(c, b, doors)
+  );
+}
+
+function wallPose(side, b, depth, wallOffset, alongOffset = 0) {
+  switch (side) {
+    case 'north':
+      return { x: b.cx + alongOffset, z: b.minZ + wallOffset + depth * 0.5, rotY: 0 };
+    case 'south':
+      return { x: b.cx + alongOffset, z: b.maxZ - wallOffset - depth * 0.5, rotY: Math.PI };
+    case 'west':
+      return { x: b.minX + wallOffset + depth * 0.5, z: b.cz + alongOffset, rotY: Math.PI / 2 };
+    case 'east':
+      return { x: b.maxX - wallOffset - depth * 0.5, z: b.cz + alongOffset, rotY: -Math.PI / 2 };
+  }
+}
+
+function oppositeSide(side) {
+  if (side === 'north') return 'south';
+  if (side === 'south') return 'north';
+  if (side === 'west') return 'east';
+  return 'west';
 }
 
 export function generateRoomFurniture(structural) {
   const items = [];
   const doors = structural.doors || [];
+  const walls = structural.walls || [];
+  const doorZones = buildDoorClearanceZones(doors, walls);
   let seq = 1;
 
   for (const room of structural.rooms || []) {
     if (!room.polygon || room.polygon.length < 3) continue;
     const b = polygonBounds(room.polygon);
-    const pad = 0.42;
-    const innerW = b.width - pad * 2;
-    const innerL = b.length - pad * 2;
-    if (innerW < 1.2 || innerL < 1.2) continue;
+    const wallMargin = 0.24;
+    const roomInnerRect = {
+      minX: b.minX + wallMargin,
+      maxX: b.maxX - wallMargin,
+      minZ: b.minZ + wallMargin,
+      maxZ: b.maxZ - wallMargin,
+    };
+    const innerW = roomInnerRect.maxX - roomInnerRect.minX;
+    const innerL = roomInnerRect.maxZ - roomInnerRect.minZ;
+    if (innerW < 1.3 || innerL < 1.3) continue;
 
-    const add = (kind, x, y, z, w, h, d, rotationY = 0) => {
-      if (x - w * 0.5 < b.minX + 0.14 || x + w * 0.5 > b.maxX - 0.14) return;
-      if (z - d * 0.5 < b.minZ + 0.14 || z + d * 0.5 > b.maxZ - 0.14) return;
+    const placedRects = [];
+
+    const tryAdd = (
+      kind,
+      x,
+      y,
+      z,
+      w,
+      h,
+      d,
+      rotationY = 0,
+      hasCollider = true,
+      skipDoorCheck = false,
+      itemGap = 0.22,
+      reserveSpace = hasCollider
+    ) => {
+      const fp = itemFootprint(x, z, w, d, rotationY, 0);
+      if (
+        fp.minX < roomInnerRect.minX ||
+        fp.maxX > roomInnerRect.maxX ||
+        fp.minZ < roomInnerRect.minZ ||
+        fp.maxZ > roomInnerRect.maxZ
+      ) {
+        return false;
+      }
+      if (!skipDoorCheck && reserveSpace) {
+        const doorCheck = itemFootprint(x, z, w, d, rotationY, 0.08);
+        if (doorZones.some((dz) => rectsOverlap(doorCheck, dz))) {
+          return false;
+        }
+      }
+      if (reserveSpace) {
+        const padded = itemFootprint(x, z, w, d, rotationY, itemGap);
+        if (placedRects.some((pr) => rectsOverlap(padded, pr))) {
+          return false;
+        }
+        placedRects.push(fp);
+      }
+
       items.push({
         id: `furn_${seq++}`,
         roomId: room.id,
@@ -38,88 +152,128 @@ export function generateRoomFurniture(structural) {
         size: { w: Number(w.toFixed(3)), h: Number(h.toFixed(3)), d: Number(d.toFixed(3)) },
         rotationY,
       });
+      return true;
+    };
+
+    const rankedSides = rankSidesByDoorFreedom(b, doors);
+
+    const tryAlongWall = (kind, side, w, h, d, hasCollider = true) => {
+      const span = side === 'north' || side === 'south' ? innerW : innerL;
+      const maxShift = Math.max(0, (span - w) * 0.5 - 0.12);
+      const shifts = [0, -maxShift * 0.5, maxShift * 0.5, -maxShift, maxShift];
+      for (const shift of shifts) {
+        const pose = wallPose(side, b, d, wallMargin, shift);
+        if (tryAdd(kind, pose.x, 0, pose.z, w, h, d, pose.rotY, hasCollider)) {
+          return pose;
+        }
+      }
+      return null;
     };
 
     const t = room.type;
 
     if (t === 'living_room') {
-      // Sofa centered against the back wall furthest from doors, facing room center
-      const sofaW = Math.min(2.3, innerW * 0.56);
-      const sofaZ = b.minZ + pad + 0.52;
-      const sofaX = b.cx;
-      if (!isNearAnyDoor(sofaX, sofaZ, doors, 0.9)) {
-        add('sofa', sofaX, 0, sofaZ, sofaW, 0.82, 0.88, 0);
-        add('coffee_table', sofaX, 0, sofaZ + 1.05, Math.min(1.15, sofaW * 0.55), 0.42, 0.6, 0);
+      let placedSofa = null;
+      for (const side of rankedSides) {
+        const span = side === 'north' || side === 'south' ? innerW : innerL;
+        const sofaW = Math.min(2.2, span * 0.52);
+        if (sofaW < 1.35) continue;
+        const pose = tryAlongWall('sofa', side, sofaW, 0.84, 0.86);
+        if (pose) {
+          placedSofa = { side, pose, w: sofaW };
+          break;
+        }
       }
-      // TV unit opposite sofa
-      const tvZ = b.maxZ - pad - 0.25;
-      if (b.length > 3.2 && !isNearAnyDoor(sofaX, tvZ, doors, 1.0)) {
-        add('tv_unit', sofaX, 0, tvZ, Math.min(1.9, innerW * 0.5), 0.48, 0.42, Math.PI);
-        add('television', sofaX, 0.56, tvZ + 0.04, Math.min(1.35, innerW * 0.36), 0.78, 0.06, Math.PI);
+      if (placedSofa) {
+        const { side, pose, w: sofaW } = placedSofa;
+        const fx = side === 'west' ? 1 : side === 'east' ? -1 : 0;
+        const fz = side === 'north' ? 1 : side === 'south' ? -1 : 0;
+        tryAdd('coffee_table', pose.x + fx * 1.15, 0, pose.z + fz * 1.15, Math.min(1.1, sofaW * 0.52), 0.42, 0.58, pose.rotY, true, false, 0.32);
+        const opp = oppositeSide(side);
+        const tvSpan = opp === 'north' || opp === 'south' ? innerW : innerL;
+        const tvW = Math.min(1.75, tvSpan * 0.45);
+        const tvPose = tryAlongWall('tv_unit', opp, tvW, 0.48, 0.42);
+        if (tvPose) {
+          tryAdd('television', tvPose.x, 0.56, tvPose.z, Math.min(1.3, tvW * 0.78), 0.78, 0.06, tvPose.rotY, false, true, 0);
+        }
       }
     } else if (t === 'master_bedroom' || t === 'bedroom') {
-      const bedW = t === 'master_bedroom' ? Math.min(1.85, innerW * 0.52) : Math.min(1.45, innerW * 0.48);
-      const bedD = Math.min(2.0, innerL * 0.58);
-      const bedX = b.cx;
-      const bedZ = b.minZ + pad + bedD * 0.5;
-      if (!isNearAnyDoor(bedX, bedZ, doors, 0.95)) {
-        add('bed', bedX, 0, bedZ, bedW, 0.52, bedD, 0);
-        // Bedside tables flanking headboard
-        if (bedX - bedW * 0.5 - 0.55 > b.minX + 0.2) {
-          add('bedside_table', bedX - bedW * 0.5 - 0.34, 0, b.minZ + pad + 0.26, 0.45, 0.5, 0.42, 0);
-        }
-        if (bedX + bedW * 0.5 + 0.55 < b.maxX - 0.2) {
-          add('bedside_table', bedX + bedW * 0.5 + 0.34, 0, b.minZ + pad + 0.26, 0.45, 0.5, 0.42, 0);
+      const bedD = Math.min(2.0, Math.min(innerW, innerL) * 0.62);
+      let placedBed = null;
+      for (const side of rankedSides) {
+        const span = side === 'north' || side === 'south' ? innerW : innerL;
+        const bedW = t === 'master_bedroom' ? Math.min(1.8, span * 0.48) : Math.min(1.4, span * 0.44);
+        if (bedW < 1.1 || bedD < 1.6) continue;
+        const pose = tryAlongWall('bed', side, bedW, 0.54, bedD);
+        if (pose) {
+          placedBed = { side, pose, w: bedW };
+          break;
         }
       }
-      // Wardrobe along side wall away from doors
-      const wardX = b.minX + pad + 0.3;
-      const wardZ = b.maxZ - pad - 0.85;
-      if (innerW > 2.6 && !isNearAnyDoor(wardX, wardZ, doors, 1.0)) {
-        add('wardrobe', wardX, 0, wardZ, 0.58, 2.05, Math.min(1.5, innerL * 0.42), 0);
+      if (placedBed) {
+        const { side, pose, w: bedW } = placedBed;
+        const alongX = side === 'north' || side === 'south' ? 1 : 0;
+        const alongZ = alongX === 1 ? 0 : 1;
+        const sideDist = bedW * 0.5 + 0.36;
+        const headOffset = bedD * 0.5 - 0.24;
+        const backX = side === 'west' ? -1 : side === 'east' ? 1 : 0;
+        const backZ = side === 'north' ? -1 : side === 'south' ? 1 : 0;
+        tryAdd('bedside_table', pose.x + alongX * sideDist + backX * headOffset, 0, pose.z + alongZ * sideDist + backZ * headOffset, 0.44, 0.5, 0.42, pose.rotY, true, false, 0.1);
+        tryAdd('bedside_table', pose.x - alongX * sideDist + backX * headOffset, 0, pose.z - alongZ * sideDist + backZ * headOffset, 0.44, 0.5, 0.42, pose.rotY, true, false, 0.1);
+      }
+      for (const side of rankedSides) {
+        if (placedBed && side === placedBed.side) continue;
+        const span = side === 'north' || side === 'south' ? innerW : innerL;
+        const wLen = Math.min(1.45, span * 0.42);
+        if (wLen >= 0.9 && tryAlongWall('wardrobe', side, wLen, 2.05, 0.56)) break;
       }
     } else if (t === 'kitchen') {
-      // Counter + cabinet bank along north or east wall
-      const bankLen = Math.min(2.8, innerW * 0.65);
-      const bankZ = b.maxZ - pad - 0.32;
-      if (!isNearAnyDoor(b.cx + 0.3, bankZ, doors, 0.85)) {
-        add('kitchen_counter', b.cx + 0.25, 0, bankZ, bankLen, 0.9, 0.62, Math.PI);
-        add('kitchen_cabinet', b.cx + 0.25, 1.55, bankZ + 0.12, bankLen, 0.68, 0.36, Math.PI);
-      }
-      // Refrigerator in far corner
-      const fx = b.maxX - pad - 0.38;
-      const fz = b.minZ + pad + 0.38;
-      if (!isNearAnyDoor(fx, fz, doors, 0.9)) {
-        add('refrigerator', fx, 0, fz, 0.72, 1.85, 0.72, 0);
-      }
-      // Dining table if space permits
-      if (innerW >= 3.0 && innerL >= 3.2) {
-        const dx = b.cx - 0.35;
-        const dz = b.cz - 0.15;
-        if (!isNearAnyDoor(dx, dz, doors, 0.9)) {
-          add('dining_table', dx, 0, dz, 1.5, 0.76, 0.9, 0);
+      for (const side of rankedSides) {
+        const span = side === 'north' || side === 'south' ? innerW : innerL;
+        const bankLen = Math.min(2.6, span * 0.62);
+        if (bankLen < 1.3) continue;
+        const cPose = tryAlongWall('kitchen_counter', side, bankLen, 0.9, 0.6);
+        if (cPose) {
+          tryAdd('kitchen_cabinet', cPose.x, 1.56, cPose.z, bankLen, 0.68, 0.34, cPose.rotY, false, true, 0);
+          break;
         }
       }
-    } else if (t === 'dining_room') {
-      add('dining_table', b.cx, 0, b.cz, Math.min(1.9, innerW * 0.6), 0.76, Math.min(1.0, innerL * 0.42), 0);
-    } else if (t === 'bathroom') {
-      // Shower in far corner
-      const shW = Math.min(0.95, innerW * 0.45);
-      add('shower', b.minX + 0.18 + shW * 0.5, 0, b.minZ + 0.18 + shW * 0.5, shW, 2.0, shW, 0);
-      // Washbasin along opposite edge
-      const wx = b.maxX - 0.52;
-      const wz = b.minZ + 0.42;
-      if (!isNearAnyDoor(wx, wz, doors, 0.65)) {
-        add('washbasin', wx, 0, wz, 0.72, 0.84, 0.48, 0);
+      const corners = [
+        [roomInnerRect.maxX - 0.42, roomInnerRect.minZ + 0.42, 0],
+        [roomInnerRect.minX + 0.42, roomInnerRect.minZ + 0.42, 0],
+        [roomInnerRect.maxX - 0.42, roomInnerRect.maxZ - 0.42, Math.PI],
+        [roomInnerRect.minX + 0.42, roomInnerRect.maxZ - 0.42, Math.PI],
+      ];
+      for (const [cx, cz, ry] of corners) {
+        if (tryAdd('refrigerator', cx, 0, cz, 0.72, 1.88, 0.72, ry, true, false, 0.2)) break;
       }
-      // Toilet
-      const tx = b.maxX - 0.46;
-      const tz = b.maxZ - 0.55;
-      if (innerL > 1.8 && !isNearAnyDoor(tx, tz, doors, 0.7)) {
-        add('toilet', tx, 0, tz, 0.42, 0.78, 0.68, Math.PI);
+      if (innerW >= 3.2 && innerL >= 3.2) {
+        tryAdd('dining_table', b.cx, 0, b.cz, 1.45, 0.76, 0.88, 0, true, false, 0.75);
+      }
+    } else if (t === 'dining_room') {
+      tryAdd('dining_table', b.cx, 0, b.cz, Math.min(1.85, innerW * 0.56), 0.76, Math.min(0.95, innerL * 0.42), 0, true, false, 0.65);
+    } else if (t === 'bathroom') {
+      const shW = Math.min(0.92, Math.min(innerW, innerL) * 0.42);
+      const corners = [
+        [roomInnerRect.minX + shW * 0.5 + 0.04, roomInnerRect.minZ + shW * 0.5 + 0.04],
+        [roomInnerRect.maxX - shW * 0.5 - 0.04, roomInnerRect.minZ + shW * 0.5 + 0.04],
+        [roomInnerRect.minX + shW * 0.5 + 0.04, roomInnerRect.maxZ - shW * 0.5 - 0.04],
+        [roomInnerRect.maxX - shW * 0.5 - 0.04, roomInnerRect.maxZ - shW * 0.5 - 0.04],
+      ];
+      for (const [cx, cz] of corners) {
+        if (tryAdd('shower', cx, 0, cz, shW, 2.0, shW, 0, false, false, 0.15, true)) break;
+      }
+      for (const side of rankedSides) {
+        if (tryAlongWall('washbasin', side, 0.68, 0.84, 0.46)) break;
+      }
+      for (const side of rankedSides) {
+        if (tryAlongWall('toilet', side, 0.42, 0.78, 0.64)) break;
       }
     } else if (t === 'study') {
-      add('desk', b.cx, 0, b.minZ + pad + 0.35, Math.min(1.4, innerW * 0.55), 0.75, 0.65, 0);
+      for (const side of rankedSides) {
+        const span = side === 'north' || side === 'south' ? innerW : innerL;
+        if (tryAlongWall('desk', side, Math.min(1.4, span * 0.52), 0.75, 0.62)) break;
+      }
     }
   }
 

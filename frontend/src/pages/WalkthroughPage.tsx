@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Camera,
+  DoorOpen,
   Eye,
   HelpCircle,
   Loader2,
@@ -17,7 +18,9 @@ import { ErrorBoundary } from '../components/ErrorBoundary';
 import { Minimap } from '../components/Minimap';
 import { TouchControls } from '../components/TouchControls';
 import { WalkthroughScene } from '../three/scenes/WalkthroughScene';
-import type { PerspectiveMode, PlayerTelemetry, TouchInputState } from '../three/character/CharacterController';
+import type { DoorOpenState } from '../three/components/ProceduralHouse';
+import { computePushAwayOpenDelta, type NearbyDoorInfo, type PerspectiveMode, type PlayerTelemetry, type TouchInputState } from '../three/character/CharacterController';
+import { wallBasis } from '../three/geometry/wallMath';
 import type { WalkthroughPayload } from '../types/archiverse';
 
 export const WalkthroughPage: React.FC = () => {
@@ -36,6 +39,8 @@ export const WalkthroughPage: React.FC = () => {
   const [showMinimap, setShowMinimap] = useState(true);
   const [showRoof, setShowRoof] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [doorStates, setDoorStates] = useState<Record<string, DoorOpenState>>({});
+  const [nearbyDoor, setNearbyDoor] = useState<NearbyDoorInfo | null>(null);
 
   const telemetryRef = useRef<PlayerTelemetry>({ x: 0, y: 0, z: 0, yaw: 0, roomName: 'Main Entrance', speed: 0 });
   const touchInputRef = useRef<TouchInputState>({ moveX: 0, moveY: 0, run: false, jumpPressed: false });
@@ -68,6 +73,37 @@ export const WalkthroughPage: React.FC = () => {
   const togglePerspective = useCallback(() => {
     setPerspective((p) => (p === 'first' ? 'third' : 'first'));
   }, []);
+
+  const toggleDoor = useCallback((doorId: string, openDelta: number) => {
+    setDoorStates((prev) => {
+      const current = prev[doorId];
+      if (current?.open) {
+        // Keep last swing direction while closing smoothly back to 0°
+        return { ...prev, [doorId]: { open: false, openDelta: current.openDelta } };
+      }
+      // Always open away from player's current side by full ±90°
+      return { ...prev, [doorId]: { open: true, openDelta } };
+    });
+  }, []);
+
+  const toggleNearbyDoorFromUi = useCallback(() => {
+    if (!nearbyDoor || !payload) return;
+    const s = payload.reconstruction.structuralJSON;
+    const door = (s.doors || []).find((d) => d.id === nearbyDoor.id);
+    const wall = door ? (s.walls || []).find((w) => w.id === door.wallId) : undefined;
+    const angleY = wall ? wallBasis(wall).angleY : 0;
+    const delta = door
+      ? computePushAwayOpenDelta(
+          telemetryRef.current.x,
+          telemetryRef.current.z,
+          door.position.x,
+          door.position.z,
+          angleY,
+          door.hingeSide === 'end' ? 'end' : 'start'
+        )
+      : Math.PI / 2;
+    toggleDoor(nearbyDoor.id, delta);
+  }, [nearbyDoor, payload, toggleDoor]);
 
   const toggleFullscreen = async () => {
     if (!containerRef.current) return;
@@ -108,9 +144,12 @@ export const WalkthroughPage: React.FC = () => {
           structural={structural}
           perspective={perspective}
           showRoof={showRoof}
+          doorStates={doorStates}
           onTogglePerspective={togglePerspective}
           onPointerLockChange={setPointerLocked}
           onRoomChange={setCurrentRoom}
+          onNearbyDoorChange={setNearbyDoor}
+          onToggleDoor={toggleDoor}
           telemetryRef={telemetryRef}
           touchInputRef={touchInputRef}
         />
@@ -189,6 +228,23 @@ export const WalkthroughPage: React.FC = () => {
         </button>
       </div>
 
+      {/* Door Interaction Prompt ([F] to Open Away 90° / Close) */}
+      {nearbyDoor && (
+        <div className="pointer-events-none fixed bottom-20 left-1/2 z-30 -translate-x-1/2">
+          <button
+            onClick={(e) => {
+              e.currentTarget.blur();
+              toggleNearbyDoorFromUi();
+            }}
+            className="pointer-events-auto glass-panel inline-flex items-center gap-2.5 rounded-full border border-amber-400/50 bg-[#0b1018]/90 px-4 py-2 text-xs font-semibold text-white shadow-xl transition hover:border-amber-300"
+          >
+            <DoorOpen className="h-4 w-4 text-amber-300" />
+            <kbd className="rounded bg-amber-400 px-2 py-0.5 font-mono text-[11px] font-bold text-slate-950">F</kbd>
+            <span>{doorStates[nearbyDoor.id]?.open ? `Close ${nearbyDoor.label}` : `Open ${nearbyDoor.label}`}</span>
+          </button>
+        </div>
+      )}
+
       {/* Pointer Lock Hint (Desktop) */}
       {!pointerLocked && (
         <div className="pointer-events-none fixed bottom-6 left-1/2 z-20 hidden -translate-x-1/2 md:block">
@@ -212,6 +268,8 @@ export const WalkthroughPage: React.FC = () => {
             <span className="text-slate-400">Jump</span>
             <kbd className="font-mono text-white">SHIFT</kbd>
             <span className="text-slate-400">Run</span>
+            <kbd className="font-mono text-white">F</kbd>
+            <span className="text-slate-400">Open / Close door</span>
             <kbd className="font-mono text-white">V</kbd>
             <span className="text-slate-400">Switch camera</span>
             <kbd className="font-mono text-white">ESC</kbd>
@@ -228,7 +286,12 @@ export const WalkthroughPage: React.FC = () => {
       )}
 
       {/* Mobile Touch Controls */}
-      <TouchControls touchInputRef={touchInputRef} />
+      <TouchControls
+        touchInputRef={touchInputRef}
+        canToggleDoor={Boolean(nearbyDoor)}
+        isDoorOpen={Boolean(nearbyDoor && doorStates[nearbyDoor.id]?.open)}
+        onToggleDoor={nearbyDoor ? toggleNearbyDoorFromUi : undefined}
+      />
     </div>
   );
 };

@@ -1,10 +1,16 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { CuboidCollider, RigidBody } from '@react-three/rapier';
+import { CuboidCollider, RigidBody, type RapierRigidBody } from '@react-three/rapier';
 import type { StructuralReconstruction } from '../../types/archiverse';
 import { polygonBounds, splitWallWithOpenings, wallBasis } from '../geometry/wallMath';
 import { generateRoomFurniture, type FurnitureItem } from '../geometry/furnitureCatalog';
 import { createArchitecturalMaterials, type MaterialLibrary } from '../materials/pbrMaterials';
+
+export interface DoorOpenState {
+  open: boolean;
+  openDelta?: number; // Exact ±Math.PI / 2 computed away from player on open
+}
 
 interface ProceduralHouseProps {
   structural: StructuralReconstruction;
@@ -12,6 +18,108 @@ interface ProceduralHouseProps {
   showCeiling?: boolean;
   showFurniture?: boolean;
   enablePhysics?: boolean;
+  doorStates?: Record<string, DoorOpenState>;
+}
+
+interface InteractiveDoorSpec {
+  id: string;
+  key: string;
+  hingeX: number;
+  hingeZ: number;
+  leafW: number;
+  leafH: number;
+  localDir: 1 | -1; // +1 when hinged at start jamb, -1 when hinged at end jamb
+  baseAngleY: number;
+  openDelta: number; // EXACT ±Math.PI / 2 (90 degrees!)
+  enablePhysics: boolean;
+}
+
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+function InteractiveDoorLeaf({
+  spec,
+  doorState,
+  mats,
+}: {
+  spec: InteractiveDoorSpec;
+  doorState?: DoorOpenState;
+  mats: MaterialLibrary;
+}) {
+  const rbRef = useRef<RapierRigidBody>(null);
+  const visualRef = useRef<THREE.Group>(null);
+  const isOpen = Boolean(doorState?.open);
+  const activeDelta = doorState?.openDelta ?? spec.openDelta;
+  const angleRef = useRef(isOpen ? activeDelta : 0);
+  const quatRef = useRef(new THREE.Quaternion());
+
+  const computeTransform = (deltaAngle: number) => {
+    const worldYaw = spec.baseAngleY + deltaAngle;
+    const cos = Math.cos(worldYaw);
+    const sin = Math.sin(worldYaw);
+    // In Three.js right-handed rotation around +Y by worldYaw, local (+x, 0, 0) maps to (cos, 0, -sin) * x
+    const halfOffset = spec.localDir * spec.leafW * 0.5;
+    const cx = spec.hingeX + cos * halfOffset;
+    const cz = spec.hingeZ - sin * halfOffset;
+    return { cx, cy: spec.leafH * 0.5, cz, worldYaw };
+  };
+
+  useFrame((_, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const target = isOpen ? activeDelta : 0;
+    let next = THREE.MathUtils.damp(angleRef.current, target, 8.5, dt);
+    if (Math.abs(next - target) < 0.0025) {
+      next = target;
+    }
+    angleRef.current = next;
+
+    const { cx, cy, cz, worldYaw } = computeTransform(next);
+    if (visualRef.current) {
+      visualRef.current.position.set(cx, cy, cz);
+      visualRef.current.rotation.set(0, worldYaw, 0);
+    }
+    if (spec.enablePhysics && rbRef.current) {
+      quatRef.current.setFromAxisAngle(Y_AXIS, worldYaw);
+      rbRef.current.setNextKinematicTranslation({ x: cx, y: cy, z: cz });
+      rbRef.current.setNextKinematicRotation({
+        x: quatRef.current.x,
+        y: quatRef.current.y,
+        z: quatRef.current.z,
+        w: quatRef.current.w,
+      });
+    }
+  });
+
+  const init = computeTransform(angleRef.current);
+  const handleX = spec.localDir * (spec.leafW * 0.5 - 0.1);
+
+  return (
+    <>
+      <group ref={visualRef} position={[init.cx, init.cy, init.cz]} rotation={[0, init.worldYaw, 0]}>
+        <mesh castShadow receiveShadow material={mats.doorWood}>
+          <boxGeometry args={[spec.leafW, spec.leafH, 0.048]} />
+        </mesh>
+        <mesh position={[handleX, -0.04, 0.04]} material={mats.metal}>
+          <sphereGeometry args={[0.028, 10, 10]} />
+        </mesh>
+        <mesh position={[handleX, -0.04, -0.04]} material={mats.metal}>
+          <sphereGeometry args={[0.028, 10, 10]} />
+        </mesh>
+      </group>
+      {spec.enablePhysics && (
+        <RigidBody
+          ref={rbRef}
+          type="kinematicPosition"
+          colliders={false}
+          position={[init.cx, init.cy, init.cz]}
+          rotation={[0, init.worldYaw, 0]}
+          friction={0.4}
+          restitution={0.0}
+        >
+          <CuboidCollider args={[spec.leafW * 0.5, spec.leafH * 0.5, 0.032]} />
+        </RigidBody>
+      )}
+    </>
+  );
 }
 
 interface ColliderSpec {
@@ -196,20 +304,23 @@ export const ProceduralHouse: React.FC<ProceduralHouseProps> = ({
   showCeiling = true,
   showFurniture = true,
   enablePhysics = true,
+  doorStates = {},
 }) => {
   const mats = useMemo(() => createArchitecturalMaterials(), []);
   useEffect(() => () => mats.dispose(), [mats]);
 
-  const floor = structural.floors?.[0] || { elevation: 0, slabThickness: 0.18, wallHeight: 2.8, hasCeiling: true };
+  const floor = structural.floors?.[0] || { elevation: 0, slabThickness: 0.18, wallHeight: 3.15, hasCeiling: true };
   const bw = Math.max(2, structural.bounds?.width || 12);
   const bl = Math.max(2, structural.bounds?.length || 10);
-  const wallH = floor.wallHeight || 2.8;
+  const wallH = floor.wallHeight || 3.15;
   const slabT = floor.slabThickness || 0.18;
 
-  const { wallVisuals, wallColliders } = useMemo(() => {
+  const { wallVisuals, wallColliders, doorSpecs } = useMemo(() => {
     const visuals: React.ReactNode[] = [];
     const colliders: ColliderSpec[] = [];
+    const interactiveDoors: InteractiveDoorSpec[] = [];
     const allOps = structural.openings || [];
+    const doorById = new Map((structural.doors || []).map((d) => [d.id, d]));
 
     for (const wall of structural.walls || []) {
       const { len, ux, uz, angleY } = wallBasis(wall);
@@ -218,8 +329,13 @@ export const ProceduralHouse: React.FC<ProceduralHouseProps> = ({
       const wallMat = wall.isExterior ? mats.exteriorWall : mats.interiorWall;
 
       solidBoxes.forEach((seg, idx) => {
-        const midAlong = (seg.alongStart + seg.alongEnd) * 0.5;
-        const segLen = seg.alongEnd - seg.alongStart;
+        // Extend wall piers at wall start/end by half wall thickness so corners seal seamlessly
+        const extStart = seg.alongStart <= 0.02 ? wall.thickness * 0.5 : 0;
+        const extEnd = seg.alongEnd >= len - 0.02 ? wall.thickness * 0.5 : 0;
+        const a0 = seg.alongStart - extStart;
+        const a1 = seg.alongEnd + extEnd;
+        const midAlong = (a0 + a1) * 0.5;
+        const segLen = a1 - a0;
         const segH = seg.top - seg.bottom;
         const cx = wall.start.x + ux * midAlong;
         const cz = wall.start.z + uz * midAlong;
@@ -239,7 +355,7 @@ export const ProceduralHouse: React.FC<ProceduralHouseProps> = ({
         );
 
         // Exact simplified collider box matching solid wall pier / sill / header
-        // Door voids have ZERO collider -> character walks straight through!
+        // Door voids have ZERO wall collider -> controlled dynamically by InteractiveDoorLeaf!
         colliders.push({
           key: `col_${wall.id}_${idx}`,
           position: [cx, cy, cz],
@@ -262,12 +378,19 @@ export const ProceduralHouse: React.FC<ProceduralHouseProps> = ({
           const rightZ = wall.start.z + uz * (op.e - frameT * 0.5);
           const leafW = Math.max(0.5, op.width - frameT * 2);
           const leafH = op.height - frameT;
-          const swingAngle = angleY + 0.85; // ~48° open ajar for effortless visual walkthrough
-          const hx = wall.start.x + ux * (op.s + frameT);
-          const hz = wall.start.z + uz * (op.s + frameT);
+
+          const doorMeta = op.referenceId ? doorById.get(op.referenceId) : undefined;
+          const doorId = doorMeta?.id || op.referenceId || op.id;
+          const isEndHinge = doorMeta?.hingeSide === 'end';
+          const localDir: 1 | -1 = isEndHinge ? -1 : 1;
+          const hx = isEndHinge ? wall.start.x + ux * (op.e - frameT) : wall.start.x + ux * (op.s + frameT);
+          const hz = isEndHinge ? wall.start.z + uz * (op.e - frameT) : wall.start.z + uz * (op.s + frameT);
+          const swingOut = doorMeta?.swingDirection === 'left_out' || doorMeta?.swingDirection === 'right_out';
+          // Exact 90° (±Math.PI / 2) full architectural swing!
+          const openDelta = (swingOut ? -1 : 1) * (isEndHinge ? -1 : 1) * (Math.PI / 2);
 
           visuals.push(
-            <group key={`${wall.id}_d_${idx}`}>
+            <group key={`${wall.id}_dframe_${idx}`}>
               <mesh position={[leftX, op.height * 0.5, leftZ]} rotation={[0, angleY, 0]} castShadow material={mats.doorWood}>
                 <boxGeometry args={[frameT, op.height, frameD]} />
               </mesh>
@@ -277,19 +400,21 @@ export const ProceduralHouse: React.FC<ProceduralHouseProps> = ({
               <mesh position={[cx, op.height - frameT * 0.5, cz]} rotation={[0, angleY, 0]} castShadow material={mats.doorWood}>
                 <boxGeometry args={[op.width, frameT, frameD]} />
               </mesh>
-              <group position={[hx, 0, hz]} rotation={[0, swingAngle, 0]}>
-                <mesh position={[leafW * 0.5, leafH * 0.5, 0]} castShadow receiveShadow material={mats.doorWood}>
-                  <boxGeometry args={[leafW, leafH, 0.045]} />
-                </mesh>
-                <mesh position={[leafW - 0.1, 0.98, 0.04]} material={mats.metal}>
-                  <sphereGeometry args={[0.028, 10, 10]} />
-                </mesh>
-                <mesh position={[leafW - 0.1, 0.98, -0.04]} material={mats.metal}>
-                  <sphereGeometry args={[0.028, 10, 10]} />
-                </mesh>
-              </group>
             </group>
           );
+
+          interactiveDoors.push({
+            id: doorId,
+            key: `${wall.id}_dleaf_${idx}`,
+            hingeX: hx,
+            hingeZ: hz,
+            leafW,
+            leafH,
+            localDir,
+            baseAngleY: angleY,
+            openDelta,
+            enablePhysics,
+          });
         } else if (op.kind === 'window') {
           const winCy = op.bottom + (op.top - op.bottom) * 0.5;
           const winH = op.top - op.bottom;
@@ -331,8 +456,8 @@ export const ProceduralHouse: React.FC<ProceduralHouseProps> = ({
       });
     }
 
-    return { wallVisuals: visuals, wallColliders: colliders };
-  }, [structural, mats]);
+    return { wallVisuals: visuals, wallColliders: colliders, doorSpecs: interactiveDoors };
+  }, [structural, mats, enablePhysics]);
 
   const gableGeom = useMemo(() => {
     const roof = structural.roof || { type: 'gable', height: 1.45, overhang: 0.45 };
@@ -342,7 +467,7 @@ export const ProceduralHouse: React.FC<ProceduralHouseProps> = ({
     const x1 = bw * 0.5 + ov;
     const z0 = -bl * 0.5 - ov;
     const z1 = bl * 0.5 + ov;
-    const baseY = wallH + 0.08;
+    const baseY = wallH;
     const peakY = baseY + rh;
     const g = new THREE.BufferGeometry();
     const verts = new Float32Array([
@@ -411,6 +536,16 @@ export const ProceduralHouse: React.FC<ProceduralHouseProps> = ({
       {/* Walls with Genuine Door & Window Cutouts */}
       {wallVisuals}
 
+      {/* Interactive Hinged Doors (0° Closed <-> Full 90° Push-Away Open via [F]) */}
+      {doorSpecs.map((spec) => (
+        <InteractiveDoorLeaf
+          key={spec.key}
+          spec={spec}
+          doorState={doorStates[spec.id]}
+          mats={mats}
+        />
+      ))}
+
       {/* Staircases */}
       {(structural.staircases || []).map((st) => {
         const dx = st.end.x - st.start.x;
@@ -467,10 +602,10 @@ export const ProceduralHouse: React.FC<ProceduralHouseProps> = ({
         );
       })}
 
-      {/* Toggleable Ceiling */}
+      {/* Toggleable Ceiling (extends over wall tops so house is completely sealed) */}
       {showCeiling && (
         <mesh position={[0, wallH + 0.05, 0]} receiveShadow material={mats.ceiling}>
-          <boxGeometry args={[bw + 0.08, 0.1, bl + 0.08]} />
+          <boxGeometry args={[bw + 0.36, 0.1, bl + 0.36]} />
         </mesh>
       )}
 

@@ -6,6 +6,7 @@ from typing import Optional
 
 import cv2
 from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.detection.cv_detector import run_cv_detection
@@ -53,28 +54,22 @@ async def preprocess_endpoint(
     }
 
 
-@router.post("/reconstruct", response_model=AnalyzeResponse)
-async def reconstruct_endpoint(
-    file: UploadFile = File(...),
-    project_name: str = Form("Untitled House"),
-    page_index: int = Form(0),
-    reference_width_meters: Optional[float] = Form(None),
-    skip_gemini: bool = Form(False),
-    x_internal_token: Optional[str] = Header(default=None),
-):
-    _verify_internal_token(x_internal_token)
+def _execute_reconstruct_sync(
+    data: bytes,
+    filename: str,
+    project_name: str,
+    page_index: int,
+    reference_width_meters: Optional[float],
+    skip_gemini: bool,
+) -> AnalyzeResponse:
     t_total = time.perf_counter()
-    data = await file.read()
-    if not data:
-        raise HTTPException(status_code=400, detail="Uploaded blueprint file is empty.")
-
     stage_logs: list[StageLog] = []
     initial_warnings: list[WarningItem] = []
 
     # Stage 1: Preprocessing
     t0 = time.perf_counter()
     try:
-        bp = preprocess_blueprint(data, file.filename or "blueprint.png", page_index=page_index)
+        bp = preprocess_blueprint(data, filename, page_index=page_index)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
@@ -137,6 +132,31 @@ async def reconstruct_endpoint(
                 message=gw,
             )
         )
+
+    # If Gemini identified a tighter floor-plan crop region (excluding sidebars/legends),
+    # re-run deterministic CV strictly inside that region so walls & rooms stay clean.
+    if gemini_res and gemini_res.floorPlanCropBox and len(gemini_res.floorPlanCropBox) == 4:
+        ymin_n, xmin_n, ymax_n, xmax_n = gemini_res.floorPlanCropBox
+        if 0 <= ymin_n < ymax_n <= 1000 and 0 <= xmin_n < xmax_n <= 1000:
+            crop_frac = ((xmax_n - xmin_n) * (ymax_n - ymin_n)) / 1_000_000.0
+            if 0.25 <= crop_frac <= 0.88:
+                pw, ph = bp.metrics.processedWidth, bp.metrics.processedHeight
+                pad_x, pad_y = int(pw * 0.015), int(ph * 0.015)
+                crop_box = (
+                    max(0, int((xmin_n / 1000.0) * pw) - pad_x),
+                    max(0, int((ymin_n / 1000.0) * ph) - pad_y),
+                    min(pw, int((xmax_n / 1000.0) * pw) + pad_x),
+                    min(ph, int((ymax_n / 1000.0) * ph) + pad_y),
+                )
+                refined_cv = run_cv_detection(bp, crop_bbox_px=crop_box)
+                if len(refined_cv.walls) >= 4 and len(refined_cv.rooms) >= 2:
+                    cv_res = refined_cv
+                    stage_logs.append(
+                        StageLog(
+                            stage="detecting_walls",
+                            message=f"Refined CV geometry inside Gemini floor-plan region ({len(cv_res.walls)} walls, {len(cv_res.rooms)} rooms).",
+                        )
+                    )
     stage_logs.append(
         StageLog(
             stage="extracting_dimensions",
@@ -155,7 +175,7 @@ async def reconstruct_endpoint(
     total_ms = (time.perf_counter() - t_total) * 1000.0
     structural = build_structural_reconstruction(
         project_name=project_name,
-        source_filename=file.filename or "blueprint",
+        source_filename=filename,
         bp=bp,
         cv_res=cv_res,
         gemini=gemini_res,
@@ -196,6 +216,30 @@ async def reconstruct_endpoint(
         stageLogs=stage_logs,
         previewPngBase64=preview_b64,
         annotatedOverlayBase64=overlay_b64,
+    )
+
+
+@router.post("/reconstruct", response_model=AnalyzeResponse)
+async def reconstruct_endpoint(
+    file: UploadFile = File(...),
+    project_name: str = Form("Untitled House"),
+    page_index: int = Form(0),
+    reference_width_meters: Optional[float] = Form(None),
+    skip_gemini: bool = Form(False),
+    x_internal_token: Optional[str] = Header(default=None),
+):
+    _verify_internal_token(x_internal_token)
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=400, detail="Uploaded blueprint file is empty.")
+    return await run_in_threadpool(
+        _execute_reconstruct_sync,
+        data,
+        file.filename or "blueprint.png",
+        project_name,
+        page_index,
+        reference_width_meters,
+        skip_gemini,
     )
 
 

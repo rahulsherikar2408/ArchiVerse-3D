@@ -23,6 +23,7 @@ class PreprocessedBlueprint:
     wall_enhanced: np.ndarray  # 255 = strong structural candidates
     metrics: PreprocessMetrics
     source_format: str
+    is_colored_plan: bool = False
 
 
 def _detect_format(filename: str, data: bytes) -> str:
@@ -190,7 +191,12 @@ def preprocess_blueprint(data: bytes, filename: str, page_index: int = 0) -> Pre
     clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8))
     contrast = clahe.apply(denoised)
 
-    # Adaptive thresholding + Otsu blend to handle both clean CAD exports and scanned photos
+    # Adaptive thresholding + Otsu blend for B&W/CAD plans; dark-stroke isolation for colored furnished plans
+    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
+    sat_ratio = float(np.mean(hsv[:, :, 1] > 40))
+    bg_ratio = float(np.mean(denoised > 200))
+    is_colored_plan = bg_ratio <= 0.72 and sat_ratio >= 0.10
+
     block_size = 31 if max(bgr.shape[:2]) > 1400 else 21
     adap = cv2.adaptiveThreshold(
         contrast,
@@ -200,10 +206,15 @@ def preprocess_blueprint(data: bytes, filename: str, page_index: int = 0) -> Pre
         block_size,
         14,
     )
-    _, otsu = cv2.threshold(denoised, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
-    # Use Otsu when image is clean/bimodal (high white ratio), otherwise adaptive
-    bg_ratio = float(np.mean(denoised > 200))
-    binary_ink = otsu if bg_ratio > 0.72 else cv2.bitwise_or(adap, otsu)
+    if is_colored_plan:
+        # On colored/furnished plans (wood floors, shaded beds, brown tables), global Otsu floods entire
+        # rooms into ink=255. Keep ONLY crisp dark structural strokes + very dark solid ink (< 86).
+        very_dark = (denoised < 86).astype(np.uint8) * 255
+        binary_ink = cv2.bitwise_or(adap, very_dark)
+    else:
+        _, otsu = cv2.threshold(denoised, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
+        # Use Otsu when image is clean/bimodal (high white ratio), otherwise adaptive
+        binary_ink = otsu if bg_ratio > 0.72 else cv2.bitwise_or(adap, otsu)
 
     # Remove single-pixel speckle noise
     speckle_k = cv2.getStructuringElement(cv2.MORPH_RECT, (2, 2))
@@ -218,12 +229,19 @@ def preprocess_blueprint(data: bytes, filename: str, page_index: int = 0) -> Pre
         binary_ink = _rotate_image(binary_ink, deskew_angle, 0)
         _, binary_ink = cv2.threshold(binary_ink, 127, 255, cv2.THRESH_BINARY)
 
-    # Detect and crop large blank borders
+    # Detect and crop large blank borders, then add safe exterior white margin
+    # so walls touching image edges never clip flood-fill or glazing detectors.
     cx1, cy1, cx2, cy2 = _detect_drawing_boundary(binary_ink)
     bgr = bgr[cy1:cy2, cx1:cx2]
     gray_raw = gray_raw[cy1:cy2, cx1:cx2]
     denoised = denoised[cy1:cy2, cx1:cx2]
     binary_ink = binary_ink[cy1:cy2, cx1:cx2]
+
+    edge_pad = 24
+    bgr = cv2.copyMakeBorder(bgr, edge_pad, edge_pad, edge_pad, edge_pad, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+    gray_raw = cv2.copyMakeBorder(gray_raw, edge_pad, edge_pad, edge_pad, edge_pad, cv2.BORDER_CONSTANT, value=255)
+    denoised = cv2.copyMakeBorder(denoised, edge_pad, edge_pad, edge_pad, edge_pad, cv2.BORDER_CONSTANT, value=255)
+    binary_ink = cv2.copyMakeBorder(binary_ink, edge_pad, edge_pad, edge_pad, edge_pad, cv2.BORDER_CONSTANT, value=0)
 
     # Build line-enhanced structural candidate mask (long H/V strokes)
     h, w = binary_ink.shape[:2]
@@ -255,4 +273,5 @@ def preprocess_blueprint(data: bytes, filename: str, page_index: int = 0) -> Pre
         wall_enhanced=wall_enhanced,
         metrics=metrics,
         source_format=fmt,
+        is_colored_plan=is_colored_plan,
     )

@@ -3,8 +3,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.resolve(__dirname, '../../.env') });
-dotenv.config({ path: path.resolve(__dirname, '../../../.env') });
+const initialProd = (process.env.NODE_ENV || 'development') === 'production';
+dotenv.config({ path: path.resolve(__dirname, '../../../.env'), override: !initialProd });
+dotenv.config({ path: path.resolve(__dirname, '../../.env'), override: !initialProd });
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProd = nodeEnv === 'production';
