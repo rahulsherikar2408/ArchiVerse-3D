@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, CheckCircle2, Info, Loader2, XCircle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Download, FileText, Info, Loader2, XCircle } from 'lucide-react';
 import { BlueprintDropzone } from '../components/BlueprintDropzone';
 import { archiverseApi } from '../services/api';
 
@@ -125,6 +125,26 @@ export const UploadPage: React.FC = () => {
             />
           </div>
         )}
+
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-amber-400/25 bg-amber-400/8 px-4 py-3.5 sm:flex-row sm:items-center">
+          <div className="flex items-start gap-2.5">
+            <FileText className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+            <div className="text-xs leading-relaxed">
+              <p className="font-semibold text-amber-200">Need a blueprint to test?</p>
+              <p className="text-slate-300">
+                Download <span className="font-mono text-slate-100">sample_house_floorplan.pdf</span> (12.0 m × 10.0 m, 5 rooms, 5 doors, 8 windows) and upload it below.
+              </p>
+            </div>
+          </div>
+          <a
+            href="/samples/sample_house_floorplan.pdf"
+            download="sample_house_floorplan.pdf"
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-amber-400/40 bg-amber-400/15 px-3.5 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-400 hover:text-slate-950"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Download Sample PDF
+          </a>
+        </div>
 
         <BlueprintDropzone file={file} onFileSelect={setFile} disabled={uploading} />
 

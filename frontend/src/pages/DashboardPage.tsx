@@ -5,6 +5,7 @@ import {
   Box,
   CheckCircle2,
   Clock,
+  Download,
   Edit3,
   FolderPlus,
   Loader2,
@@ -111,13 +112,23 @@ export const DashboardPage: React.FC = () => {
             Manage blueprint reconstructions, inspect structural geometry, and launch interactive walkthroughs.
           </p>
         </div>
-        <Link
-          to="/upload"
-          className="brass-glow inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-amber-300"
-        >
-          <FolderPlus className="h-4 w-4" />
-          Create New Project
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href="/samples/sample_house_floorplan.pdf"
+            download="sample_house_floorplan.pdf"
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-900/80 px-4 py-3 text-sm font-medium text-slate-100 transition hover:border-amber-400/50 hover:text-amber-200"
+          >
+            <Download className="h-4 w-4 text-amber-300" />
+            Sample PDF
+          </a>
+          <Link
+            to="/upload"
+            className="brass-glow inline-flex items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-amber-300"
+          >
+            <FolderPlus className="h-4 w-4" />
+            Create New Project
+          </Link>
+        </div>
       </div>
 
       {/* KPI Summary Cards */}
@@ -208,13 +219,23 @@ export const DashboardPage: React.FC = () => {
           <p className="mt-2 max-w-md text-sm text-slate-400">
             Upload your first 2D architectural floor plan (PDF, JPG, or PNG) to reconstruct a dimensionally aware 3D residence and explore it interactively.
           </p>
-          <Link
-            to="/upload"
-            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-300"
-          >
-            <FolderPlus className="h-4 w-4" />
-            Upload Your First Blueprint
-          </Link>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <a
+              href="/samples/sample_house_floorplan.pdf"
+              download="sample_house_floorplan.pdf"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/80 px-4 py-2.5 text-sm font-medium text-slate-100 transition hover:border-amber-400/50 hover:text-amber-200"
+            >
+              <Download className="h-4 w-4 text-amber-300" />
+              Download Sample PDF
+            </a>
+            <Link
+              to="/upload"
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-amber-300"
+            >
+              <FolderPlus className="h-4 w-4" />
+              Upload Your First Blueprint
+            </Link>
+          </div>
         </div>
       ) : (
         <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
